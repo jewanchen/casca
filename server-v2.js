@@ -2369,10 +2369,12 @@ async function chatCompletionHandler(req, res) {
 
   // ── Step 3: Classify → Route ─────────────────────────────────
   let classifyResult;
+  let l1ModelCx = null;
   try {
     classifyResult = cascaRoute(
       promptText, uc || 'general', qualityTier || 'default', conversationContext || null,
     );
+    l1ModelCx = classifyResult.cx;   // the cx L1 picked classifyResult.model for
   } catch (err) {
     console.error('[casca] classify:', err);
     return res.status(500).json({ error: 'Classification engine error.' });
@@ -2442,6 +2444,24 @@ async function chatCompletionHandler(req, res) {
       console.log(`[contextFloor] ${classifyResult.cx} → ${flooredCx} (lastTier=${lastTier}, L2_invoked=${!!l2Result})`);
       classifyResult = { ...classifyResult, cx: flooredCx };
     }
+  }
+
+  // ── Re-derive the model for the FINAL cx ─────────────────────
+  // L1 picks classifyResult.model for ITS cx; the override / L2 / floor steps
+  // above may change cx afterwards without touching model. Provider selection
+  // matches the exact model name first, so a LOW→HIGH L2 override was served
+  // by the LOW model (found live 2026-12-02 once llm_providers names matched
+  // TIER_MODELS). Same rule as computeClassificationBaselines.
+  if (classifyResult.cx && classifyResult.cx !== l1ModelCx && !classifyResult.isCache) {
+    const _modal    = classifyResult.modal || 'text';
+    const _modalMdl = _modal !== 'text' && MODAL_MODELS[_modal];
+    const _tierMap  = TIER_MODELS[classifyResult.cx] || TIER_MODELS.MED || {};
+    const _sel      = _modalMdl
+                    || (qualityTier === 'high' ? _tierMap.high_q
+                    :   qualityTier === 'low'  ? _tierMap.low_q
+                    :   _tierMap.default);
+    const _model    = typeof _sel === 'string' ? _sel : (_sel && _sel.default);
+    if (_model) classifyResult = { ...classifyResult, model: _model };
   }
 
   // ── Map cx → compatible model for passthrough key type ───────
