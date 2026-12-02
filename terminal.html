@@ -1508,7 +1508,7 @@ body::after {
         <div class="section-label">Configuration</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="config-btn" id="configToggleBtn" onclick="toggleConfig()">⚙ Edit API Keys</button>
-          <button class="config-btn" id="clearCacheBtn" onclick="clearCache()" title="清除這個帳號的語意快取,之後同樣的問題會重新送給模型">⚡ 清除快取</button>
+          <button class="config-btn" id="clearCacheBtn" onclick="clearCache()" title="清除這個帳號的語意快取;之後再問同樣的問題時會重新詢問模型">⚡ 清除快取</button>
         </div>
         <div class="config-drawer" id="configDrawer">
           <div class="config-field" style="background:rgba(0,230,118,0.04);border:1px solid rgba(0,230,118,0.15);border-radius:6px;padding:8px 12px;margin-bottom:4px">
@@ -2233,7 +2233,7 @@ async function clearCache() {
     showToast('請先在「⚙ Edit API Keys」貼上 csk_ 金鑰');
     return;
   }
-  if (!confirm('清除這個帳號的所有快取?\n清除後,同樣的問題會重新送給模型(會產生費用、需要等待)。')) return;
+  if (!confirm('清除這個帳號的所有快取?\n之後再問同樣的問題時,會重新詢問模型,不再直接使用快取的回答。')) return;
   const btn = document.getElementById('clearCacheBtn');
   btn.disabled = true;
   try {
@@ -2243,7 +2243,7 @@ async function clearCache() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Casca ${res.status}`);
-    showToast('✓ 快取已清除,之後的問題都會重新詢問模型');
+    showToast('✓ 快取已清除');
   } catch (err) {
     showToast('⚠ ' + describeError(err, { classifyOk: false, model: null }));
   } finally {
