@@ -2233,7 +2233,7 @@ async function clearCache() {
     showToast('請先在「⚙ Edit API Keys」貼上 csk_ 金鑰');
     return;
   }
-  if (!confirm('清除這個帳號的所有快取?\n之後再問同樣的問題時,會重新詢問模型,不再直接使用快取的回答。')) return;
+  if (!confirm('清除這個帳號的所有快取?')) return;
   const btn = document.getElementById('clearCacheBtn');
   btn.disabled = true;
   try {
