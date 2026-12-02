@@ -445,6 +445,21 @@ body::after {
 .rb-high   { background: rgba(255,59,48,0.1);  color: var(--red);   border: 1px solid rgba(255,59,48,0.2); }
 .rb-cache  { background: rgba(0,176,255,0.1);  color: var(--blue);  border: 1px solid rgba(0,176,255,0.2); }
 
+/* ── Model answer formatting (formatMarkdown) ─────────── */
+.msg-text p { margin: 0 0 8px; }
+.msg-text p:last-child { margin-bottom: 0; }
+.msg-text .md-h { font-weight: 700; color: #ffffff; margin: 12px 0 6px; }
+.msg-text .md-h1, .msg-text .md-h2 { font-size: 1.1em; }
+.msg-text ul, .msg-text ol { margin: 4px 0 8px; padding-left: 22px; }
+.msg-text li { margin: 2px 0; }
+.msg-text .md-table { overflow-x: auto; margin: 6px 0 10px; }
+.msg-text table { border-collapse: collapse; font-size: 0.92em; }
+.msg-text th, .msg-text td { border: 1px solid var(--border2); padding: 5px 10px; text-align: left; vertical-align: top; }
+.msg-text th { background: rgba(255,255,255,0.06); color: #ffffff; }
+.msg-text pre { background: rgba(0,0,0,0.35); border: 1px solid var(--border2); border-radius: 6px; padding: 8px 10px; overflow-x: auto; margin: 6px 0 10px; }
+.msg-text code { font-family: var(--mono); font-size: 0.9em; }
+.msg-text .md-hr { border: 0; border-top: 1px solid var(--border2); margin: 10px 0; }
+
 /* ── Wait status (Casca done / model working) ─────────── */
 .wait-status { font-family: var(--mono); font-size: 11px; color: var(--t3); line-height: 1.7; margin: 2px 0 6px; }
 .wait-status .ok   { color: var(--green); }
@@ -1671,6 +1686,7 @@ async function sendMessage() {
       const result = await chatPromise;
       const casca  = result.casca || {};
       if (casca.baselineModel) knownHighModel = casca.baselineModel;
+      if (casca.cacheHit) live.markCache();   // answer came from cache, not from the model
       live.showResponse(result.content, { cascaMs: classifyMs, totalMs: Date.now() - t0, model: casca.model, cacheHit: !!casca.cacheHit });
 
       if (casca.cx || casca.cacheHit) {
@@ -1835,7 +1851,8 @@ function updateDashboard({ cx, model, pct, rule, latency, tokens, cost, baseline
     : (pct || 0);
 
   const savingPctEl = document.getElementById('savingPct');
-  savingPctEl.textContent = savingPct > 0 ? savingPct : (cacheHit ? '100' : '—');
+  // Once real costs are in (baseline > 0), show 0 too: HIGH honestly saves 0%.
+  savingPctEl.textContent = cacheHit ? '100' : (savingPct > 0 || baseCostUsd > 0 ? savingPct : '—');
   if (savingPct >= 80 || cacheHit)      savingPctEl.style.color = 'var(--green)';
   else if (savingPct >= 40)              savingPctEl.style.color = 'var(--amber)';
   else                                   savingPctEl.style.color = 'var(--blue)';
@@ -2014,6 +2031,10 @@ function createLiveAiBubble(t0) {
       el('body').innerHTML = `<div class="msg-text">${formatMarkdown(content)}</div>`;
       container.scrollTop = container.scrollHeight;
     },
+    markCache() {
+      const b = el('badge');
+      if (b) b.innerHTML = '<span class="routing-badge rb-cache">⚡ CACHE · 快取命中</span>';
+    },
     showError(text) {
       stop();
       if (!el('status') || !el('body')) return;
@@ -2099,16 +2120,89 @@ function escapeHtml(str) {
     .replace(/\n/g,'<br>');
 }
 
-function formatMarkdown(str) {
-  return str
-    .replace(/&/g,'&amp;')
-    .replace(/</g,'&lt;')
-    .replace(/>/g,'&gt;')
-    .replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
+// Markdown → HTML for model answers (contract 2026-12-02, user: 「兩項都做」).
+// Everything is HTML-escaped FIRST; only our own tags are added afterwards,
+// so markup inside a model answer can never execute.
+// Supports: ``` code blocks, # headings, | tables |, - / 1. lists, ---,
+// `code`, **bold**, *italic*, and LaTeX math shown as plain text.
+function texToText(m) {
+  const SYM = { ldots:'…', cdots:'⋯', dots:'…', le:'≤', leq:'≤', ge:'≥', geq:'≥', neq:'≠', ne:'≠',
+    times:'×', cdot:'·', to:'→', rightarrow:'→', Rightarrow:'⇒', leftarrow:'←', iff:'⇔', implies:'⇒',
+    in:'∈', notin:'∉', subseteq:'⊆', subset:'⊂', cup:'∪', cap:'∩', forall:'∀', exists:'∃',
+    infty:'∞', approx:'≈', sum:'Σ', prod:'Π', land:'∧', lor:'∨', neg:'¬', emptyset:'∅',
+    alpha:'α', beta:'β', gamma:'γ', delta:'δ', Delta:'Δ', epsilon:'ε', theta:'θ', lambda:'λ',
+    mu:'μ', pi:'π', sigma:'σ', Sigma:'Σ', tau:'τ', phi:'φ', omega:'ω',
+    lfloor:'⌊', rfloor:'⌋', lceil:'⌈', rceil:'⌉', mid:'|', lvert:'|', rvert:'|', left:'', right:'',
+    quad:' ', qquad:'  ' };
+  return m
+    .replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '$1/$2')
+    .replace(/\\(?:text|mathrm|mathbf|mathit|mathcal|operatorname|textbf)\{([^{}]*)\}/g, '$1')
+    .replace(/\\[,;:! ]/g, ' ')
+    .replace(/\\([A-Za-z]+)/g, (_, c) => (c in SYM ? SYM[c] : c))
+    .replace(/([_^])\{([^{}]*)\}/g, '$1$2')
+    .replace(/[{}]/g, '')
+    .trim();
+}
+
+function mdInline(s) {
+  return s
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.+?)\*/g, '<em>$1</em>')
-    .replace(/\n/g, '<br>');
+    .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\*)/g, '$1<em>$2</em>');
+}
+
+function formatMarkdown(src) {
+  let text = String(src || '')
+    .replace(/\\\[([\s\S]*?)\\\]/g, (_, m) => '\n' + texToText(m) + '\n')
+    .replace(/\$\$([\s\S]*?)\$\$/g,  (_, m) => '\n' + texToText(m) + '\n')
+    .replace(/\\\(([\s\S]*?)\\\)/g,  (_, m) => texToText(m));
+  text = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  const lines = text.split('\n');
+  const out = [];
+  let para = [];
+  const flush = () => { if (para.length) { out.push('<p>' + para.map(mdInline).join('<br>') + '</p>'); para = []; } };
+  const isRow = l => /^\s*\|.*\|\s*$/.test(l);
+  const isSep = l => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
+  const cells = l => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => mdInline(c.trim()));
+
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^\s*```/.test(l)) {                                   // code block
+      flush(); const buf = [];
+      for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) buf.push(lines[i]);
+      out.push('<pre><code>' + buf.join('\n') + '</code></pre>');
+      continue;
+    }
+    if (isRow(l) && i + 1 < lines.length && isSep(lines[i + 1])) {   // table
+      flush();
+      const head = cells(l); const rows = [];
+      for (i += 2; i < lines.length && isRow(lines[i]); i++) rows.push(cells(lines[i]));
+      i--;
+      out.push('<div class="md-table"><table><thead><tr>' + head.map(c => '<th>' + c + '</th>').join('') +
+        '</tr></thead><tbody>' + rows.map(r => '<tr>' + r.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') +
+        '</tbody></table></div>');
+      continue;
+    }
+    let m;
+    if ((m = l.match(/^\s*(#{1,6})\s+(.*)$/))) { flush(); out.push('<div class="md-h md-h' + m[1].length + '">' + mdInline(m[2]) + '</div>'); continue; }
+    if (/^\s*([-*_])\s*\1\s*\1[\s\-*_]*$/.test(l)) { flush(); out.push('<hr class="md-hr">'); continue; }
+    if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) {                    // list (ul / ol)
+      flush();
+      const ordered = /^\s*\d+[.)]\s+/.test(l); const items = [];
+      for (; i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i]) &&
+             /^\s*\d+[.)]\s+/.test(lines[i]) === ordered; i++) {
+        items.push('<li>' + mdInline(lines[i].replace(/^\s*([-*+]|\d+[.)])\s+/, '')) + '</li>');
+      }
+      i--;
+      out.push((ordered ? '<ol>' : '<ul>') + items.join('') + (ordered ? '</ol>' : '</ul>'));
+      continue;
+    }
+    if (!l.trim()) { flush(); continue; }
+    para.push(l);
+  }
+  flush();
+  return out.join('');
 }
 
 function adjustTextarea(ta) {
