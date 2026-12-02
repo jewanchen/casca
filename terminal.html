@@ -1977,7 +1977,7 @@ function createLiveAiBubble(t0) {
     const verb = high ? '深度推理中' : '回覆中';
     statusEl.innerHTML = cascaLine
       + `<div>⋯ ${who} ${verb}  已等 ${sec} 秒</div>`
-      + (high ? '<div class="hint">高階模型會先推理再回答,通常需要 10–40 秒</div>' : '');
+      + (high ? '<div class="hint">高階模型會先推理再回答,通常需要 10–60 秒</div>' : '');
   }
   function start() { if (!timer) { render(); timer = setInterval(render, 1000); } }
   function stop()  { if (timer) { clearInterval(timer); timer = null; } }
