@@ -15,7 +15,7 @@
  *
  * Env vars:
  *   PATH_B_ENABLED          — 'true' to enable training pipeline (default: false)
- *   PATH_B_JUDGE_MODEL      — model name for LLM Judge (default: 'gpt-4o-mini')
+ *   PATH_B_JUDGE_MODEL      — model name for LLM Judge (default: 'gpt-6-luna'; was 'gpt-4o-mini' before 2026-12-02)
  *   PATH_B_SAMPLE_RATE      — fraction of requests to judge (default: 1.0 = all)
  *   PATH_B_CONFIDENCE_THRESHOLD — below this → invoke L2 MiniLM (default: 80)
  *   MINILM_SERVICE_URL      — URL of MiniLM Python service (default: http://localhost:8000)
@@ -108,15 +108,29 @@ Rules:
 - Fragments like "ok", "thanks", "繼續" = LOW
 - Emotional distress expressions = MED (needs empathetic response, not simple)`;
 
+// GPT-6 family are reasoning models: max_tokens is deprecated and reasoning
+// tokens count against max_completion_tokens, so turn reasoning off for a
+// one-word answer. Older models keep the original parameters.
+function judgeParams(modelName) {
+  if (/^gpt-6/.test(modelName || '')) {
+    // astra rejects 'none' (HTTP 400); 'low' is its minimum.
+    const effort = /astra/.test(modelName) ? 'low' : 'none';
+    return { max_completion_tokens: effort === 'none' ? 16 : 1024, reasoning_effort: effort };
+  }
+  return { max_tokens: 5, temperature: 0 };
+}
+
 /**
  * Call LLM to judge prompt complexity.
  * Uses the first available OpenAI-compatible provider, or falls back to hardcoded endpoint.
  */
-export async function llmJudge(promptMasked, providerRegistry, judgeModel = 'gpt-4o-mini') {
-  // Find a provider that can serve the judge model
+export async function llmJudge(promptMasked, providerRegistry, judgeModel = 'gpt-6-luna') {
+  // Find a provider that can serve the judge model: exact name, else the
+  // cheapest-tier OpenAI row, else any OpenAI row (contract 2026-12-02).
+  const all = [...(providerRegistry?.values() || [])];
   const provider = providerRegistry?.get(judgeModel)
-    ?? [...(providerRegistry?.values() || [])].find(p =>
-         p.model_name?.includes('gpt-4o-mini') || p.model_name?.includes('gpt-4o'))
+    ?? all.find(p => p.provider_name === 'OpenAI' && p.tier_capability === 'LOW')
+    ?? all.find(p => p.provider_name === 'OpenAI')
     ?? null;
 
   if (!provider) {
@@ -145,13 +159,12 @@ export async function llmJudge(promptMasked, providerRegistry, judgeModel = 'gpt
       method: 'POST',
       headers,
       body: JSON.stringify({
-        model: judgeModel,
+        model: provider.model_name,   // the row actually found (may be a fallback)
         messages: [
           { role: 'system', content: JUDGE_SYSTEM_PROMPT },
           { role: 'user',   content: promptMasked },
         ],
-        max_tokens: 5,
-        temperature: 0,
+        ...judgeParams(provider.model_name),
       }),
       signal: controller.signal,
     });
@@ -352,7 +365,7 @@ export async function runTrainingPipeline({
       : null;
 
     // ── 2. LLM Judge ────────────────────────────────────────────
-    const judgeModel = process.env.PATH_B_JUDGE_MODEL || 'gpt-4o-mini';
+    const judgeModel = process.env.PATH_B_JUDGE_MODEL || 'gpt-6-luna';
     const judgeResult = await llmJudge(promptMasked, providerRegistry, judgeModel);
     if (!judgeResult) return; // Judge failed → skip this sample
 

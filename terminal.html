@@ -445,6 +445,12 @@ body::after {
 .rb-high   { background: rgba(255,59,48,0.1);  color: var(--red);   border: 1px solid rgba(255,59,48,0.2); }
 .rb-cache  { background: rgba(0,176,255,0.1);  color: var(--blue);  border: 1px solid rgba(0,176,255,0.2); }
 
+/* ── Wait status (Casca done / model working) ─────────── */
+.wait-status { font-family: var(--mono); font-size: 11px; color: var(--t3); line-height: 1.7; margin: 2px 0 6px; }
+.wait-status .ok   { color: var(--green); }
+.wait-status .hint { font-family: inherit; opacity: 0.75; }
+.base-model { font-size: 10px; color: var(--t3); margin-left: 4px; text-transform: none; }
+
 /* ── Thinking indicator ──────────────────────────────── */
 .thinking {
   display: flex;
@@ -1296,7 +1302,7 @@ body::after {
         <div class="toggle-knob"><div class="toggle-thumb"></div></div>
         <span class="toggle-label">Casca Engine</span>
       </div>
-      <div class="mode-badge off" id="modeBadge">Direct / OpenAI</div>
+      <div class="mode-badge off" id="modeBadge">Direct · 全送 HIGH</div>
     </div>
 
     <div class="header-right">
@@ -1406,7 +1412,7 @@ body::after {
 
         <div class="cost-compare" id="costCompare" style="margin-top:12px">
           <div class="cost-row">
-            <span class="cost-model">GPT-4o (baseline)</span>
+            <span class="cost-model">若全送 HIGH<span class="base-model" id="baseModel"></span></span>
             <span class="cost-price" id="baseCost">—</span>
           </div>
           <div class="cost-row casca-row">
@@ -1528,8 +1534,12 @@ const CONFIG = {
   CASCA_API_KEY:   localStorage.getItem('casca_api_key')  || 'YOUR_CASCA_KEY',
   CASCA_BASE_URL:  localStorage.getItem('casca_base_url') || 'https://casca-production.up.railway.app/api/v1/chat/completions',
   API_BASE:        'https://casca-production.up.railway.app',
-  DEFAULT_MODEL:   'gpt-4o',
 };
+
+// HIGH-tier model name, learned from the backend (baselineModel). Model names,
+// prices and the savings baseline all come from the backend (llm_providers);
+// nothing model-specific is hard-coded here (contract 2026-12-02).
+let knownHighModel = null;
 
 // ════════════════════════════════════════════════════════════════
 //  STATE
@@ -1585,16 +1595,6 @@ const CX_CONFIG = {
   },
 };
 
-// Cost per 1M tokens (input+output blended) for baseline comparison
-const MODEL_COSTS = {
-  'gpt-4o':              5.00,
-  'gpt-4o-mini':         0.15,
-  'gemini-2.0-flash-exp':0.10,
-  'claude-3-5-sonnet':   3.00,
-  'claude-3-haiku':      0.25,
-  'cache':               0.00,
-};
-
 // ════════════════════════════════════════════════════════════════
 //  ENGINE TOGGLE
 // ════════════════════════════════════════════════════════════════
@@ -1608,9 +1608,9 @@ function toggleEngine() {
     badge.textContent = '⬡ Casca Engine ACTIVE';
   } else {
     badge.className  = 'mode-badge off';
-    badge.textContent = 'Direct / OpenAI';
+    badge.textContent = 'Direct · 全送 HIGH';
   }
-  showToast(cascaEnabled ? '⬡ Casca Engine 已啟動 — 智慧路由中' : 'Direct mode — 直連 OpenAI');
+  showToast(cascaEnabled ? '⬡ Casca Engine 已啟動 — 智慧路由中' : 'Direct mode — 不分級,全送 HIGH 模型');
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -1632,12 +1632,13 @@ async function sendMessage() {
 
   setLoading(true);
   const t0 = Date.now();
+  const live = createLiveAiBubble(t0);
+  let classifyOk   = false;
+  let classifyMs   = null;
+  let servingModel = null;
 
   try {
     if (cascaEnabled) {
-      // ── Create live AI bubble (shows thinking dots immediately) ──
-      const liveBubble = createLiveAiBubble();
-
       // ── PARALLEL: classify instantly + LLM in background ──
       const classifyPromise = fetch(`${CONFIG.API_BASE}/api/classify`, {
         method: 'POST',
@@ -1646,64 +1647,88 @@ async function sendMessage() {
       }).then(r => r.ok ? r.json() : null).catch(() => null);
 
       const chatPromise = callCasca(messages);
+      chatPromise.catch(() => {});   // handled below; avoid unhandled-rejection noise
 
-      // ── Classification arrives in ~20ms → show in bubble ──
+      // ── Classification arrives in ms → show Casca done + model waiting ──
       const classify = await classifyPromise;
       if (classify && classify.cx) {
+        classifyOk   = true;
+        classifyMs   = classify.latencyMs ?? null;
+        servingModel = classify.model || null;
+        if (classify.baselineModel) knownHighModel = classify.baselineModel;
         const cx = classify.cx.toUpperCase();
-        liveBubble.showClassification(cx, classify.model, classify.pct);
+        live.showClassification(cx, servingModel, classify.pct, classifyMs);
         updateDashboard({
-          cx, model: classify.model || CONFIG.DEFAULT_MODEL,
-          pct: classify.pct || 0, rule: classify.rule || '',
-          latency: classify.latencyMs || 0, tokens: 0, cost: 0, cacheHit: false,
+          cx, model: servingModel, pct: classify.pct || 0, rule: classify.rule || '',
+          latency: classifyMs || 0, tokens: 0, cost: 0, baselineCost: 0,
+          baselineModel: knownHighModel, cacheHit: false, final: false,
         });
+      } else {
+        live.startWaiting(null, false, false);
       }
 
-      // ── LLM response arrives in ~2s → fill in the bubble ──
+      // ── LLM response (HIGH may take tens of seconds) ──
       const result = await chatPromise;
-      const latencyMs = Date.now() - t0;
-      const content = result.content;
-      const casca = result.casca || {};
+      const casca  = result.casca || {};
+      if (casca.baselineModel) knownHighModel = casca.baselineModel;
+      live.showResponse(result.content, { cascaMs: classifyMs, totalMs: Date.now() - t0, model: casca.model, cacheHit: !!casca.cacheHit });
 
-      liveBubble.showResponse(content, casca.model);
-
-      // Update dashboard with real data
-      if (casca.cx) {
+      if (casca.cx || casca.cacheHit) {
         updateDashboard({
           cx: (casca.cx || '').toUpperCase(),
-          model: casca.model || CONFIG.DEFAULT_MODEL,
-          pct: casca.pct || 0, rule: casca.rule || '',
-          latency: latencyMs, tokens: result.tokens || 0,
-          cost: casca.costUsd || estimateCost(casca.model, result.tokens),
-          cacheHit: casca.cacheHit || false,
+          model: casca.model || servingModel,
+          pct: casca.savingsPct ?? casca.pct ?? 0, rule: casca.rule || '',
+          latency: Date.now() - t0, tokens: result.tokens || 0,
+          cost: casca.costUsd || 0, baselineCost: casca.baselineCostUsd || 0,
+          baselineModel: casca.baselineModel || knownHighModel,
+          cacheHit: casca.cacheHit || false, final: true,
         });
       }
 
-      messages.push({ role: 'assistant', content });
+      messages.push({ role: 'assistant', content: result.content });
 
     } else {
-      // ── Direct mode (no Casca Engine) ──
-      const thinkId = appendThinking();
+      // ── Direct mode (no Casca Engine): everything to the HIGH model ──
+      live.startWaiting(knownHighModel, true, true);
       const result = await callDirect(messages);
-      const latencyMs = Date.now() - t0;
-      removeThinking(thinkId);
+      const casca  = result.casca || {};
+      if (casca.baselineModel) knownHighModel = casca.baselineModel;
+      live.showResponse(result.content, { cascaMs: null, totalMs: Date.now() - t0, model: casca.model });
 
       updateDashboard({
-        cx: null, model: CONFIG.DEFAULT_MODEL, pct: 0,
+        cx: null, model: casca.model || knownHighModel, pct: 0,
         rule: 'Direct mode — Casca Engine OFF',
-        latency: latencyMs, tokens: result.tokens || 0,
-        cost: estimateCost(CONFIG.DEFAULT_MODEL, result.tokens),
+        latency: Date.now() - t0, tokens: result.tokens || 0,
+        cost: casca.costUsd || 0,
+        baselineCost: casca.baselineCostUsd ?? casca.costUsd ?? 0,
+        baselineModel: casca.baselineModel || knownHighModel, final: true,
       });
 
       messages.push({ role: 'assistant', content: result.content });
-      appendBubble('ai', result.content, null, CONFIG.DEFAULT_MODEL, null);
     }
 
   } catch (err) {
-    appendBubble('ai', `⚠ 錯誤：${err.message}`, null, null, null, true);
+    live.showError(describeError(err, {
+      classifyOk,
+      model: servingModel || (cascaEnabled ? null : knownHighModel),
+    }));
+  } finally {
+    setLoading(false);
   }
+}
 
-  setLoading(false);
+// Say which side failed: the model (Casca did its part) or Casca itself.
+function describeError(err, { classifyOk, model }) {
+  const msg = String((err && err.message) || err || '');
+  const m   = model || '模型';
+  const ok  = classifyOk ? '(Casca 分級正常)' : '';
+  if (err && err.network) return '無法連線 Casca,請檢查網路後再試一次';
+  if (/^LLM timeout/i.test(msg)) return `${m} 逾時${ok}`;
+  if (/^LLM /.test(msg) || /Empty LLM response/i.test(msg))
+    return `${m} 回應錯誤${ok}:${msg.replace(/^LLM /, '')}`;
+  if (/API key|Casca Key|Authorization/i.test(msg))
+    return 'Casca 金鑰未設定或無效:請在右側「⚙ Edit API Keys」貼上 csk_ 金鑰';
+  return `Casca 錯誤:${msg}`;
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -1712,8 +1737,14 @@ async function sendMessage() {
 // callOpenAI is intentionally REMOVED.
 // Engine OFF now calls the Casca backend with bypass:true.
 // The OpenAI API key never leaves the server.
+// fetch that marks network failures (vs. any other JS error) for describeError
+async function fetchCasca(url, opts) {
+  try { return await fetch(url, opts); }
+  catch (e) { const x = new Error(e.message); x.network = true; throw x; }
+}
+
 async function callDirect(msgs) {
-  const res = await fetch(CONFIG.CASCA_BASE_URL, {
+  const res = await fetchCasca(CONFIG.CASCA_BASE_URL, {
     method:  'POST',
     headers: {
       'Content-Type':  'application/json',
@@ -1721,8 +1752,7 @@ async function callDirect(msgs) {
     },
     body: JSON.stringify({
       messages: msgs,
-      model:    CONFIG.DEFAULT_MODEL,
-      bypass:   true,   // ← tells backend: skip classification, route direct to GPT-4o
+      bypass:   true,   // ← tells backend: skip classification, route direct to the HIGH model
     }),
   });
 
@@ -1738,7 +1768,7 @@ async function callDirect(msgs) {
 }
 
 async function callCasca(msgs) {
-  const res = await fetch(CONFIG.CASCA_BASE_URL, {
+  const res = await fetchCasca(CONFIG.CASCA_BASE_URL, {
     method:  'POST',
     headers: {
       'Content-Type':  'application/json',
@@ -1746,7 +1776,6 @@ async function callCasca(msgs) {
     },
     body: JSON.stringify({
       messages: msgs,
-      model:    CONFIG.DEFAULT_MODEL,
     }),
   });
 
@@ -1769,15 +1798,10 @@ async function callCasca(msgs) {
   return { content, tokens, casca };
 }
 
-function estimateCost(model, tokens) {
-  const ratePerM = MODEL_COSTS[model] || MODEL_COSTS['gpt-4o'];
-  return (tokens / 1_000_000) * ratePerM;
-}
-
 // ════════════════════════════════════════════════════════════════
 //  DASHBOARD UPDATE
 // ════════════════════════════════════════════════════════════════
-function updateDashboard({ cx, model, pct, rule, latency, tokens, cost, cacheHit }) {
+function updateDashboard({ cx, model, pct, rule, latency, tokens, cost, baselineCost, baselineModel, cacheHit, final = true }) {
   const effectiveCx = cacheHit ? 'CACHE' : (cx || 'MED');
   const cfg         = CX_CONFIG[effectiveCx] || CX_CONFIG.MED;
 
@@ -1802,8 +1826,10 @@ function updateDashboard({ cx, model, pct, rule, latency, tokens, cost, cacheHit
   }
 
   // ── Cost comparison ─────────────────────────────────
-  const baseCostUsd  = estimateCost('gpt-4o', tokens);
-  const cascaCostUsd = cacheHit ? 0 : cost;
+  // Baseline and cost both come from the backend (same tokens, HIGH-tier price).
+  const baseCostUsd  = baselineCost || 0;
+  const cascaCostUsd = cacheHit ? 0 : (cost || 0);
+  if (baselineModel) document.getElementById('baseModel').textContent = baselineModel;
   const savingPct    = baseCostUsd > 0
     ? Math.max(0, Math.round((1 - cascaCostUsd / baseCostUsd) * 100))
     : (pct || 0);
@@ -1834,7 +1860,8 @@ function updateDashboard({ cx, model, pct, rule, latency, tokens, cost, cacheHit
   cxValEl.textContent = effectiveCx;
   cxValEl.className   = 'stat-val ' + cfg.color;
 
-  // ── Session stats ───────────────────────────────────
+  // ── Session stats (once per message: skip the early classify-only update) ──
+  if (!final) return;
   session.total++;
   session.totalCost  += cascaCostUsd;
   session.totalSaved += (baseCostUsd - cascaCostUsd);
@@ -1909,16 +1936,15 @@ function appendRoutingBadge(cx, model, pct) {
 }
 
 /**
- * Create a "live" AI response bubble that shows classification first,
- * then fills in the LLM response when it arrives.
- *
- * Returns an object with methods:
- *   .showClassification(cx, model, pct) — instantly shows badge + "waiting"
- *   .showResponse(content) — replaces waiting animation with AI text
- *   .showError(msg) — shows error state
- *   .remove() — remove the bubble entirely
+ * Create a "live" AI response bubble.
+ * While waiting it shows two status lines so the user can tell Casca is done
+ * and the model is working (HIGH reasoning can take tens of seconds):
+ *   ✓ Casca 分級完成 N ms
+ *   ⋯ <model> 深度推理中  已等 N 秒      (ticks every second)
+ * When the answer arrives the lines collapse to "Casca N ms · <model> N.N 秒".
+ * Errors render in the same bubble and say which side failed.
  */
-function createLiveAiBubble() {
+function createLiveAiBubble(t0) {
   const id = 'live-ai-' + (++thinkCounter);
   const container = document.getElementById('chatMessages');
   const row = document.createElement('div');
@@ -1928,6 +1954,7 @@ function createLiveAiBubble() {
     <div class="msg-avatar ai-av">AI</div>
     <div class="msg-content">
       <div id="${id}-badge" style="margin-bottom:6px"></div>
+      <div id="${id}-status" class="wait-status"></div>
       <div id="${id}-body">
         <div class="thinking">
           <div class="thinking-dot"></div>
@@ -1939,37 +1966,65 @@ function createLiveAiBubble() {
   container.appendChild(row);
   container.scrollTop = container.scrollHeight;
 
+  const el = part => document.getElementById(id + '-' + part);
+  let timer = null, model = null, high = false, cascaLine = '';
+
+  function render() {
+    const statusEl = el('status');
+    if (!statusEl) return;
+    const sec  = Math.floor((Date.now() - t0) / 1000);
+    const who  = model ? escapeHtml(model) : '模型';
+    const verb = high ? '深度推理中' : '回覆中';
+    statusEl.innerHTML = cascaLine
+      + `<div>⋯ ${who} ${verb}  已等 ${sec} 秒</div>`
+      + (high ? '<div class="hint">高階模型會先推理再回答,通常需要 10–40 秒</div>' : '');
+  }
+  function start() { if (!timer) { render(); timer = setInterval(render, 1000); } }
+  function stop()  { if (timer) { clearInterval(timer); timer = null; } }
+
   return {
     id,
-    showClassification(cx, model, pct) {
-      const badgeEl = document.getElementById(id + '-badge');
-      if (!badgeEl) return;
+    showClassification(cx, m, pct, ms) {
+      if (!el('badge')) return;              // bubble removed (e.g. Clear)
       const cfg = CX_CONFIG[cx] || {};
-      const cxLabels = { HIGH: '偵測到高複雜任務', MED: '偵測到中等複雜任務', LOW: '偵測到簡單查詢', CACHE: '快取命中' };
-      badgeEl.innerHTML = `<span class="routing-badge ${cfg.rb || ''}">${cfg.icon || ''} ${cx}${pct > 0 ? ' · 省 ' + pct + '%' : ''}${model ? ' · ' + model : ''}</span>
-        <div style="font-size:11px;color:var(--t3);margin-top:4px">${cxLabels[cx] || ''}。AI 正在回覆中...</div>`;
+      el('badge').innerHTML = `<span class="routing-badge ${cfg.rb || ''}">${cfg.icon || ''} ${cx}${pct > 0 ? ' · 省 ' + pct + '%' : ''}${m ? ' · ' + escapeHtml(m) : ''}</span>`;
+      model = m; high = cx === 'HIGH';
+      cascaLine = `<div class="ok">✓ Casca 分級完成  ${ms != null ? ms + ' ms' : ''}</div>`;
+      start();
       container.scrollTop = container.scrollHeight;
     },
-    showResponse(content, model) {
-      const bodyEl = document.getElementById(id + '-body');
-      if (!bodyEl) return;
-      // Remove "AI 正在回覆中..." text
-      const badgeEl = document.getElementById(id + '-badge');
-      if (badgeEl) {
-        const waitingText = badgeEl.querySelector('div');
-        if (waitingText) waitingText.remove();
+    startWaiting(m, isHigh, direct) {
+      if (!el('badge')) return;
+      model = m; high = !!isHigh;
+      if (direct) el('badge').innerHTML = `<span class="routing-badge rb-high">Direct · ${escapeHtml(m || 'HIGH 模型')}</span>`;
+      start();
+    },
+    showResponse(content, { cascaMs, totalMs, model: m2, cacheHit } = {}) {
+      stop();
+      if (!el('status') || !el('body')) return;
+      if (m2) {
+        model = m2;
+        const b = el('badge');
+        if (b && b.textContent.startsWith('Direct')) b.innerHTML = `<span class="routing-badge rb-high">Direct · ${escapeHtml(m2)}</span>`;
       }
-      bodyEl.innerHTML = `<div class="msg-text">${formatMarkdown(content)}</div>`;
+      const who = model ? escapeHtml(model) : '模型';
+      el('status').innerHTML = cacheHit
+        ? `<div>Casca 快取命中 · ${(totalMs / 1000).toFixed(1)} 秒</div>`
+        : `<div>${cascaMs != null ? 'Casca ' + cascaMs + ' ms · ' : ''}${who} ${(totalMs / 1000).toFixed(1)} 秒</div>`;
+      el('body').innerHTML = `<div class="msg-text">${formatMarkdown(content)}</div>`;
       container.scrollTop = container.scrollHeight;
     },
-    showError(msg) {
-      const bodyEl = document.getElementById(id + '-body');
-      if (!bodyEl) return;
-      bodyEl.innerHTML = `<div class="msg-text" style="color:var(--red)">⚠ ${msg}</div>`;
+    showError(text) {
+      stop();
+      if (!el('status') || !el('body')) return;
+      el('status').innerHTML = cascaLine;
+      el('body').innerHTML = `<div class="msg-text" style="color:var(--red)">⚠ ${escapeHtml(text)}</div>`;
+      container.scrollTop = container.scrollHeight;
     },
     remove() {
-      const el = document.getElementById(id);
-      if (el) el.remove();
+      stop();
+      const r = document.getElementById(id);
+      if (r) r.remove();
     },
   };
 }

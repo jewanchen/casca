@@ -352,7 +352,10 @@ async function loadProviders() {
 
   for (const row of data) {
     providerRegistry.set(row.model_name, row);
-    dynamicCosts[row.model_name] = row.cost_per_1m_tokens;
+    // Input price when split pricing is set (2026-12-02); legacy blended otherwise.
+    // Only used for ratios (savings pct), so in-vs-blended scale does not matter
+    // as long as all active rows use the same convention.
+    dynamicCosts[row.model_name] = row.cost_in_per_1m ?? row.cost_per_1m_tokens;
     const caps = row.tier_capability === 'ANY' ? ['LOW','MED','HIGH'] : [row.tier_capability];
     for (const cap of caps) { if (tierBuckets[cap]) tierBuckets[cap].push(row); }
   }
@@ -373,6 +376,46 @@ async function loadProviders() {
   console.log(`[casca] ${providerRegistry.size} providers. Tiers:`,
     Object.fromEntries(Object.entries(dynamicTiers).map(([t, v]) => [t, v.default])));
 }
+
+// ── Pricing (contract 2026-12-02_airoute-terminal-gpt6-tiers) ─────
+// Split in/out pricing when llm_providers.cost_in_per_1m / cost_out_per_1m are
+// set; legacy blended cost_per_1m_tokens otherwise. tokensOut is OpenAI's
+// completion_tokens, which already includes reasoning tokens (billed as output).
+function priceCall(provider, tokensIn, tokensOut) {
+  if (!provider) return 0;
+  const cin  = provider.cost_in_per_1m;
+  const cout = provider.cost_out_per_1m;
+  if (cin != null && cout != null) {
+    return (tokensIn * Number(cin) + tokensOut * Number(cout)) / 1_000_000;
+  }
+  return ((tokensIn + tokensOut) / 1_000_000) * Number(provider.cost_per_1m_tokens || 0);
+}
+
+// Savings baseline = "everything sent to the HIGH tier's first provider".
+// providerRegistry is filled in priority order, so the first HIGH/ANY row wins.
+function baselineProvider() {
+  const all = [...providerRegistry.values()];
+  return all.find(p => p.tier_capability === 'HIGH')
+      ?? all.find(p => p.tier_capability === 'ANY')
+      ?? null;
+}
+
+function baselineCost(tokensIn, tokensOut) {
+  const bp = baselineProvider();
+  if (bp) return priceCall(bp, tokensIn, tokensOut);
+  const rate = typeof _classifier.baselineRate === 'function' ? _classifier.baselineRate() : 8.0;
+  return ((tokensIn + tokensOut) / 1_000_000) * rate;
+}
+
+function baselineModelName() {
+  return baselineProvider()?.model_name
+      ?? (typeof _classifier.baselineModel === 'function' ? _classifier.baselineModel() : 'gpt-6.2-astra');
+}
+
+// OpenAI GPT-6 family are reasoning models: max_tokens is deprecated in favour
+// of max_completion_tokens, and reasoning tokens count against it.
+const OPENAI_MAX_COMPLETION_TOKENS =
+  parseInt(process.env.OPENAI_MAX_COMPLETION_TOKENS || '16384', 10);
 
 // ════════════════════════════════════════════════════════════════
 //  UTILITIES
@@ -775,6 +818,8 @@ async function requireApiKey(req, res, next) {
       quota_limit, quota_used, cycle_used_tokens, billing_cycle_start,
       stripe_customer_id, stripe_sub_id, trial_ends_at, path_b_judge_enabled,
       status, paused_at, pause_expires_at,
+      account_type, weekly_credit_usd, weekly_credit_used_usd,
+      quota_paused, overage_approved,
       subscription_plans (
         id, name, monthly_fee_usd, included_m_tokens, overage_rate_per_1m
       )
@@ -869,6 +914,8 @@ async function requireApiKeyOrJWT(req, res, next) {
       quota_limit, quota_used, cycle_used_tokens, billing_cycle_start,
       stripe_customer_id, stripe_sub_id, trial_ends_at, path_b_judge_enabled,
       status, paused_at, pause_expires_at,
+      account_type, weekly_credit_usd, weekly_credit_used_usd,
+      quota_paused, overage_approved,
       subscription_plans (
         id, name, monthly_fee_usd, included_m_tokens, overage_rate_per_1m
       )
@@ -895,8 +942,13 @@ async function requireApiKeyOrJWT(req, res, next) {
 // ════════════════════════════════════════════════════════════════
 function checkBillingGate(client, plan) {
   // ── Managed Free (weekly quota) ────────────────────────────
-  // Free users have no plan_id. They use weekly_credit system.
-  if (!plan && client.account_type !== 'passthrough') {
+  // This gate only runs for MANAGED requests (Casca pays the LLM; passthrough
+  // requests skip it at the call site). Any managed request without a paid plan
+  // uses the weekly credit — regardless of account_type. Before 2026-12-02 the
+  // check also required account_type !== 'passthrough', but /api/auth/register
+  // creates 'passthrough' accounts and /api/trial/apply hands them a managed
+  // csk_ key, so self-registered trials ran managed traffic with no cap.
+  if (!plan) {
     // Check if quota is paused
     if (client.quota_paused && !client.overage_approved) {
       return {
@@ -914,9 +966,6 @@ function checkBillingGate(client, plan) {
     }
     return { allowed: true, isFreeWeekly: true };
   }
-
-  // No plan + passthrough = unmetered routing (Casca doesn't pay LLM)
-  if (!plan) return { allowed: true };
 
   // ── Paid plans (monthly quota) ─────────────────────────────
   const includedTokens = (plan.included_m_tokens || 0) * 1_000_000;
@@ -974,6 +1023,17 @@ function getNextMonday() {
 // ════════════════════════════════════════════════════════════════
 //  LLM PROXY CALL
 // ════════════════════════════════════════════════════════════════
+function buildLLMBody(provider, messages) {
+  if (provider.provider_name === 'OpenAI') {
+    const body = { model: provider.model_name, messages,
+                   max_completion_tokens: OPENAI_MAX_COMPLETION_TOKENS };
+    if (provider.reasoning_effort) body.reasoning_effort = provider.reasoning_effort;
+    return body;
+  }
+  // Non-OpenAI upstreams: unchanged.
+  return { model: provider.model_name, messages, max_tokens: 1024 };
+}
+
 async function callLLM(provider, messages) {
   const baseUrl = provider.base_url.replace(/\/$/, '');
   const headers = {
@@ -999,7 +1059,7 @@ async function callLLM(provider, messages) {
     const res = await fetch(finalUrl, {
       method:  'POST',
       headers,
-      body:    JSON.stringify({ model: provider.model_name, messages, max_tokens: 1024 }),
+      body:    JSON.stringify(buildLLMBody(provider, messages)),
       signal:  controller.signal,
     });
     clearTimeout(timer);
@@ -1021,7 +1081,47 @@ async function callLLM(provider, messages) {
     const isTimeout = err.name === 'AbortError';
     return { responseText: null, tokensIn: 0, tokensOut: 0,
              statusCode: isTimeout ? 504 : 0, latencyMs: Date.now() - t0,
-             error: isTimeout ? `LLM timeout after ${LLM_TIMEOUT_MS}ms` : err.message };
+             // "LLM " prefix = model-side failure (Terminal tells the user Casca is fine)
+             error: isTimeout ? `LLM timeout after ${LLM_TIMEOUT_MS}ms` : `LLM network: ${err.message}` };
+  }
+}
+
+// ── Usage deduction (shared by normal and zero-log paths) ──────────
+// Managed request (Casca paid the LLM, costUsd > 0) without a paid plan →
+// weekly credit; otherwise → plan token accounting (unchanged behaviour).
+// Zero-log mode used to call account_usage_and_deduct unconditionally, which
+// let free/trial users bypass the weekly credit with X-Casca-Log: false.
+async function deductUsage({ clientId, totalTokens, costUsd, overageRate, isPassthrough }) {
+  const { data: clientInfo } = await supabase
+    .from('clients')
+    .select('account_type, plan_id')
+    .eq('id', clientId)
+    .maybeSingle();
+
+  // Request mode decides (review S1); the cost-based guess is only a fallback
+  // for jobs queued before this field existed.
+  const managed = typeof isPassthrough === 'boolean'
+    ? !isPassthrough
+    : (costUsd > 0 || clientInfo?.account_type !== 'passthrough');
+  if (managed && !(costUsd > 0)) {
+    console.warn(`[casca] managed request priced at 0 for client ${String(clientId).slice(0, 8)} — check llm_providers prices`);
+  }
+  const isManagedFree = clientInfo && !clientInfo.plan_id && managed;
+
+  if (isManagedFree) {
+    const { error: wErr } = await supabase.rpc('check_and_deduct_weekly_credit', {
+      p_client_id: clientId,
+      p_cost_usd:  costUsd,
+    });
+    if (wErr) console.error('[casca] weekly credit error:', wErr.message);
+    // If over the credit, the RPC sets quota_paused → next request gets 402.
+  } else {
+    const { error: billingErr } = await supabase.rpc('account_usage_and_deduct', {
+      p_client_id:    clientId,
+      p_tokens:       totalTokens,
+      p_overage_rate: overageRate ?? 1.00,
+    });
+    if (billingErr) console.error('[casca] billing deduct error:', billingErr.message);
   }
 }
 
@@ -1034,7 +1134,7 @@ async function postProcess({
   promptHash, normalizedPrompt,
   classifyResult, provider, responseText,
   tokensIn, tokensOut, costUsd, savingsPct,
-  isCache, latencyMs, statusCode, errorMessage, uc, noLog,
+  isCache, latencyMs, statusCode, errorMessage, uc, noLog, isPassthrough,
 }) {
   try {
     const totalTokens = tokensIn + tokensOut;
@@ -1055,7 +1155,7 @@ async function postProcess({
       if (statusCode >= 400) mErrorsTotal.inc({ model: _model, status_code: String(statusCode) });
     }
     if (savingsPct > 0 && costUsd >= 0) {
-      const baseline = (totalTokens / 1_000_000) * 5.0;
+      const baseline = baselineCost(tokensIn, tokensOut);
       mSavingsUsdTotal.inc({ cx: _cx }, Math.max(0, baseline - costUsd));
     }
     if (classifyResult.autoLearn) mAmbigTotal.inc({ lang: _lang });
@@ -1063,10 +1163,7 @@ async function postProcess({
     // ── Zero-log mode: skip all DB writes (billing still runs) ──
     if (noLog) {
       if (!isCache && totalTokens > 0) {
-        await supabase.rpc('account_usage_and_deduct', {
-          p_client_id: clientId, p_tokens: totalTokens,
-          p_overage_rate: overageRate ?? 1.00,
-        });
+        await deductUsage({ clientId, totalTokens, costUsd, overageRate, isPassthrough });
       }
       return;  // Skip api_logs, annotation_queue, frequency_log
     }
@@ -1097,33 +1194,7 @@ async function postProcess({
 
     // ── 2. Token accounting + billing deduction ─────────────────
     if (!isCache && totalTokens > 0) {
-      // Check if this is a Managed Free user (weekly credit system)
-      const { data: clientInfo } = await supabase
-        .from('clients')
-        .select('account_type, plan_id')
-        .eq('id', clientId)
-        .maybeSingle();
-
-      const isManagedFree = clientInfo &&
-        clientInfo.account_type !== 'passthrough' && !clientInfo.plan_id;
-
-      if (isManagedFree) {
-        // Weekly credit deduction for Managed Free users
-        const { data: allowed, error: wErr } = await supabase.rpc('check_and_deduct_weekly_credit', {
-          p_client_id: clientId,
-          p_cost_usd:  costUsd,
-        });
-        if (wErr) console.error('[casca] weekly credit error:', wErr.message);
-        // If not allowed, account will be paused for next request
-      } else {
-        // Paid plan: atomic increment cycle tokens + deduct overage credits
-        const { error: billingErr } = await supabase.rpc('account_usage_and_deduct', {
-          p_client_id:    clientId,
-          p_tokens:       totalTokens,
-          p_overage_rate: overageRate ?? 1.00,
-        });
-        if (billingErr) console.error('[casca] billing deduct error:', billingErr.message);
-      }
+      await deductUsage({ clientId, totalTokens, costUsd, overageRate, isPassthrough });
     } else {
       // Cache hit or 0-token: just increment quota count (no billing)
       supabase.rpc('increment_quota_used', { p_client_id: clientId }).then(() => {});
@@ -1233,6 +1304,10 @@ app.post('/api/billing/webhook', express.raw({ type: 'application/json' }), asyn
             stripe_sub_id:        session.subscription,
             stripe_customer_id:   session.customer,
             billing_cycle_start:  new Date().toISOString().slice(0, 10),
+            // Clear flags left over from the free/trial period; since the
+            // 2026-12-02 fix the gate actually reads them (review r3 #3).
+            quota_paused:         false,
+            overage_approved:     false,
             updated_at:           new Date().toISOString(),
           }).eq('id', clientId);
 
@@ -1908,6 +1983,7 @@ app.get('/api/trial/status', requireSupabaseJWT, async (req, res) => {
 app.get('/health', (_req, res) => res.json({
   status: 'ok', providers: providerRegistry.size,
   stripe:  !!stripe, ts: new Date().toISOString(),
+  commit:  (process.env.RAILWAY_GIT_COMMIT_SHA || '').slice(0, 7) || null,
 }));
 
 /**
@@ -1978,8 +2054,11 @@ async function computeClassificationBaselines({ promptText, lastTier, convMode, 
   const servingModel   = typeof _selModel === 'string'
                        ? _selModel
                        : (_selModel && (_selModel.default || _selModel)) || 'GPT-4o-mini';
-  const _modelCost     = MODEL_COSTS[servingModel] || 0.15;
-  const _baselineCost  = MODEL_COSTS['GPT-4o']     || 5.0;
+  // Unknown model → baseline rate (pct 0), never the old 0.15 fallback that
+  // produced "HIGH saves 97%".
+  const _baselineCost  = typeof _classifier.baselineRate === 'function'
+                       ? _classifier.baselineRate() : (MODEL_COSTS['GPT-4o'] || 5.0);
+  const _modelCost     = MODEL_COSTS[servingModel] ?? _baselineCost;
   const servingPct     = _baselineCost > 0
                        ? Math.round((1 - _modelCost / _baselineCost) * 100)
                        : 0;
@@ -2106,6 +2185,7 @@ app.post('/api/classify', express.json(), async (req, res) => {
       lang:       result.serving.lang,
       modal:      result.serving.modal,
       pct:        result.serving.pct,
+      baselineModel: baselineModelName(),
       latencyMs:  Date.now() - t0,
     });
   } catch (err) {
@@ -2157,10 +2237,19 @@ async function chatCompletionHandler(req, res) {
   // ── Bypass mode: skip classification, route direct to default OpenAI provider ──
   // Used by the Demo Terminal when "Casca Engine OFF" to keep API keys server-side.
   if (req.body.bypass === true) {
-    // Find best OpenAI/GPT-4o provider
+    // Bypass uses Casca's own provider key, so it is managed-only and billed
+    // like any managed request (review 2026-12-02 B3: it had no gate and no
+    // deduction, and passthrough callers were served with Casca's key).
+    if (req.isPassthrough) {
+      return res.status(400).json({ error: 'bypass is only available with a Casca key (csk_...).', code: 'BYPASS_MANAGED_ONLY' });
+    }
+    const bypassGate = checkBillingGate(client, plan);
+    if (!bypassGate.allowed) return res.status(bypassGate.status).json(bypassGate.body);
+
+    // Engine OFF = send straight to the HIGH tier's first provider
+    // (was hard-coded to gpt-4o before 2026-12-02).
     const bypassProvider =
-      providerRegistry.get('gpt-4o') ??
-      [...providerRegistry.values()].find(p => p.model_name?.includes('gpt-4o')) ??
+      baselineProvider() ??
       [...providerRegistry.values()][0] ??
       null;
 
@@ -2180,17 +2269,29 @@ async function chatCompletionHandler(req, res) {
     payload._casca = {
       bypass:    true,
       cx:        null,
-      model:     bypassProvider.model_name ?? 'gpt-4o',
+      model:     bypassProvider.model_name,
       cacheHit:  false,
-      costUsd:   ((tokensIn + tokensOut) / 1_000_000) * (bypassProvider.cost_per_1m_tokens || 5.0),
+      costUsd:   priceCall(bypassProvider, tokensIn, tokensOut),
       savingsPct: 0,
+      baselineModel:   bypassProvider.model_name,
+      baselineCostUsd: priceCall(bypassProvider, tokensIn, tokensOut),
+      tokensIn,
+      tokensOut,
       latencyMs,
       rule:      'BYPASS — Casca Engine OFF',
     };
     // SDK compatibility: top-level fields for CascaClient.cls
     payload.casca_cx = payload._casca?.cx ?? null;
     payload.casca_cache_hit = payload._casca?.cacheHit ?? false;
-    return res.json(payload);
+    res.json(payload);
+    if (tokensIn + tokensOut > 0) {
+      deductUsage({
+        clientId, totalTokens: tokensIn + tokensOut,
+        costUsd: payload._casca.costUsd, overageRate: plan?.overage_rate_per_1m,
+        isPassthrough: false,
+      }).catch(e => console.error('[bypass] deduct error:', e.message));
+    }
+    return;
   }
   // ── End bypass ───────────────────────────────────────────────
 
@@ -2235,6 +2336,8 @@ async function chatCompletionHandler(req, res) {
       cx: cacheRow.cx ?? 'LOW', model: cacheRow.model_used ?? 'cache',
       cacheHit: true, hitCount: (cacheRow.hit_count || 0) + 1,
       costUsd: 0, savingsPct: 100, latencyMs,
+      baselineModel:   baselineModelName(),
+      baselineCostUsd: baselineCost(payload.usage?.prompt_tokens || 0, payload.usage?.completion_tokens || 0),
       billing: { tokensCharged: 0, overageDeducted: 0 },
     };
     // SDK compatibility: top-level fields for CascaClient.cls
@@ -2249,7 +2352,7 @@ async function chatCompletionHandler(req, res) {
         rule: 'L1-CACHE-HIT', lang: 'UNK', modal: 'text', autoLearn: false },
       provider: null, responseText: null, tokensIn: 0, tokensOut: 0,
       costUsd: 0, savingsPct: 100, isCache: true, latencyMs, statusCode: 200,
-      errorMessage: null, uc, noLog,
+      errorMessage: null, uc, noLog, isPassthrough: !!req.isPassthrough,
     });
     return;
   }
@@ -2346,10 +2449,10 @@ async function chatCompletionHandler(req, res) {
   // Override with a model compatible with the client's key provider.
   const PASSTHROUGH_MODEL_MAP = {
     passthrough_openai: {
-      LOW:   'gpt-4o-mini',
-      MED:   'gpt-4o-mini',
-      HIGH:  'gpt-4o',
-      AMBIG: 'gpt-4o-mini',
+      LOW:   'gpt-6-luna',
+      MED:   'gpt-6.1-terra',
+      HIGH:  'gpt-6.2-astra',
+      AMBIG: 'gpt-6.1-terra',
     },
     passthrough_anthropic: {
       LOW:   'claude-3-haiku-20240307',
@@ -2383,6 +2486,10 @@ async function chatCompletionHandler(req, res) {
     // LLM request goes to client's own OpenAI/Google/Anthropic account.
     // Client sees the cost on their own LLM bill, not Casca's.
     provider = passthroughProviderConfig(req.passthroughKey, req.passthroughStage, targetModel);
+    // Same per-tier reasoning effort as the managed GPT-6 rows (astra rejects 'none').
+    if (provider && req.passthroughStage === 'passthrough_openai') {
+      provider.reasoning_effort = classifyResult.cx === 'HIGH' ? 'medium' : 'none';
+    }
     providerSource = 'client';
 
     if (!provider) {
@@ -2447,8 +2554,9 @@ async function chatCompletionHandler(req, res) {
   // Managed:     Casca pays LLM → cost tracked for billing
   const costUsd    = req.isPassthrough
     ? 0
-    : (totalTokens / 1_000_000) * (provider.cost_per_1m_tokens || 0);
-  const baseCost   = (totalTokens / 1_000_000) * 5.0; // GPT-4o baseline for savings display
+    : priceCall(provider, tokensIn, tokensOut);
+  // Baseline = same tokens priced at the HIGH tier's first provider.
+  const baseCost   = baselineCost(tokensIn, tokensOut);
   const savingsPct = baseCost > 0 ? Math.max(0, Math.round(((baseCost - costUsd) / baseCost) * 100)) : 0;
 
   if (llmErr || !responseText) {
@@ -2458,7 +2566,7 @@ async function chatCompletionHandler(req, res) {
       promptHash, normalizedPrompt: normalized,
       classifyResult, provider, responseText: null, tokensIn, tokensOut,
       costUsd, savingsPct, isCache: false, latencyMs: Date.now() - t0,
-      statusCode, errorMessage: llmErr, uc, noLog,
+      statusCode, errorMessage: llmErr, uc, noLog, isPassthrough: !!req.isPassthrough,
     });
     return;
   }
@@ -2481,6 +2589,8 @@ async function chatCompletionHandler(req, res) {
     providerSource,
     costUsd,
     savingsPct,
+    baselineModel:   baselineModelName(),
+    baselineCostUsd: baseCost,
     latencyMs:   Date.now() - t0,
     rule:        classifyResult.rule,
     lang:        classifyResult.lang,
@@ -2508,7 +2618,7 @@ async function chatCompletionHandler(req, res) {
     promptHash, normalizedPrompt: normalized,
     classifyResult, provider, responseText, tokensIn, tokensOut,
     costUsd, savingsPct, isCache: false, latencyMs: Date.now() - t0,
-    statusCode, errorMessage: null, uc, noLog,
+    statusCode, errorMessage: null, uc, noLog, isPassthrough: !!req.isPassthrough,
   });
 
   // ── Path B: async training pipeline (never blocks response) ────
@@ -4103,6 +4213,15 @@ app.patch('/api/admin/pathb/clients/:id', requireAdmin, async (req, res) => {
  * Client approves continuing service beyond quota (will be billed overage).
  */
 app.post('/api/billing/approve-overage', requireApiKeyOrJWT, async (req, res) => {
+  // Overage is a paid-plan feature (billed from balance_credits). Free/trial
+  // accounts calling this lifted their own weekly cap (review 2026-12-02 B2).
+  if (!req.plan) {
+    return res.status(403).json({
+      error:  'Overage approval requires a paid plan.',
+      code:   'OVERAGE_REQUIRES_PLAN',
+      action: 'Wait for the weekly reset (every Monday) or subscribe to a paid plan.',
+    });
+  }
   const { error } = await supabase
     .from('clients')
     .update({ overage_approved: true, quota_paused: false, updated_at: new Date().toISOString() })

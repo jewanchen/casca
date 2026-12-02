@@ -21,7 +21,15 @@
   };
 
   // ── MODEL COSTS (USD per 1M tokens) ────────────────────────────
+  // GPT-6 rows are INPUT prices (OpenAI standard, 2026-12-02). Output is 5x
+  // input for all three, so input-price ratios equal real cost ratios for any
+  // in/out token mix. Exact per-call cost is computed server-side from
+  // llm_providers.cost_in_per_1m / cost_out_per_1m.
+  // Contract: contracts/2026-12-02_airoute-terminal-gpt6-tiers.md
   const MODEL_COSTS = {
+    'gpt-6.2-astra':     8.00,
+    'gpt-6.1-terra':     1.00,
+    'gpt-6-luna':        0.10,
     'GPT-4o':            5.00,
     'GPT-4o-mini':       0.15,
     'GPT-4o Vision':     5.00,
@@ -57,11 +65,24 @@
 
   // ── TIER → MODEL MAP ───────────────────────────────────────────
   const TIER_MODELS = {
-    LOW:   { default: 'Gemini 2.0 Flash', high_q: 'GPT-4o-mini',  low_q: 'Gemini 2.0 Flash' },
-    MED:   { default: 'GPT-4o-mini',      high_q: 'GPT-4o-mini',  low_q: 'Gemini 2.0 Flash' },
-    HIGH:  { default: 'GPT-4o',           high_q: 'GPT-4o',       low_q: 'Claude Sonnet'    },
-    AMBIG: { default: 'GPT-4o-mini',      high_q: 'GPT-4o',       low_q: 'GPT-4o-mini'      },
+    // Built-in fallback only; llm_providers (via setConfig) overrides at boot.
+    LOW:   { default: 'gpt-6-luna',     high_q: 'gpt-6.1-terra', low_q: 'gpt-6-luna'    },
+    MED:   { default: 'gpt-6.1-terra',  high_q: 'gpt-6.1-terra', low_q: 'gpt-6-luna'    },
+    HIGH:  { default: 'gpt-6.2-astra',  high_q: 'gpt-6.2-astra', low_q: 'gpt-6.1-terra' },
+    AMBIG: { default: 'gpt-6.1-terra',  high_q: 'gpt-6.2-astra', low_q: 'gpt-6.1-terra' },
   };
+
+  // ── SAVINGS BASELINE ───────────────────────────────────────────
+  // "If everything were sent to the HIGH tier's default model."
+  // Was hard-coded to GPT-4o ($5.00) before 2026-12-02.
+  function baselineModel() {
+    const h = TIER_MODELS.HIGH;
+    return (h && (typeof h === 'string' ? h : h.default)) || 'gpt-6.2-astra';
+  }
+  function baselineRate() {
+    const r = MODEL_COSTS[baselineModel()];
+    return typeof r === 'number' && r > 0 ? r : 8.00;
+  }
 
   // ── SEMANTIC CACHE POOL ────────────────────────────────────────
   const CACHE_POOL = [
@@ -2418,7 +2439,7 @@ function route(prompt, uc, qualityTier, conversationContext) {
         cx: 'LOW', originalCx: 'LOW',
         rule: 'Fast-path: ultra-short ASCII \u2192 LOW',
         tok: _fpTok, cost: (_fpTok/1000)*0.002/1000,
-        base: (_fpTok/1000)*5.0/1000, pct: 100,
+        base: (_fpTok/1000)*baselineRate()/1000, pct: 100,
         modal: 'text', lang: 'EN', noiseType: 'FRAGMENT',
         confidence: 99, isCache: false, autoLearn: false,
         contextApplied: false, convMode: 'SIMPLE',
@@ -2445,7 +2466,7 @@ function route(prompt, uc, qualityTier, conversationContext) {
 
     // ── Cache hit → $0, return immediately ───────────────────
     if (classified.isCache) {
-      const baseCost = (classified.tok / 1000) * 5.0 / 1000;
+      const baseCost = (classified.tok / 1000) * baselineRate() / 1000;
       const convMode = (conversationContext && conversationContext.convMode) ||
                        detectConvMode('LOW', prompt.toLowerCase().trim(), conversationContext);
       return {
@@ -2803,10 +2824,10 @@ function route(prompt, uc, qualityTier, conversationContext) {
     // ── Model selection (uses TIER_MODELS + MODEL_COSTS as single source of truth) ──
     const _selModel = selectModel(cx, classified.modal, qualityTier);
     const _modelName = typeof _selModel === 'string' ? _selModel : (_selModel.default || _selModel);
-    const _costPer1M = MODEL_COSTS[_modelName] || 0.15;
+    const _costPer1M = MODEL_COSTS[_modelName] ?? baselineRate();
     const tok       = classified.tok;
     const cost      = (tok / 1000) * _costPer1M / 1000;
-    const baseCost  = (tok / 1000) * (MODEL_COSTS['GPT-4o'] || 5.0) / 1000;
+    const baseCost  = (tok / 1000) * baselineRate() / 1000;
     const pct       = baseCost > 0 ? Math.round((1 - cost / baseCost) * 100) : 0;
 
     // ── Conversation mode ─────────────────────────────────────
@@ -2865,7 +2886,14 @@ function route(prompt, uc, qualityTier, conversationContext) {
 
   function setConfig(costs, tiers) {
     if (costs && typeof costs === 'object') {
-      Object.keys(costs).forEach(k => { if (MODEL_COSTS[k] !== undefined) MODEL_COSTS[k] = costs[k]; });
+      // Accept NEW model names too: llm_providers model_name (e.g. 'gpt-4o')
+      // never matched the built-in keys (e.g. 'GPT-4o'), so DB costs were
+      // silently dropped and pct fell back to 0.15 → "HIGH saves 97%".
+      Object.keys(costs).forEach(k => {
+        if (costs[k] == null) return;          // null/undefined ≠ free
+        const v = Number(costs[k]);
+        if (Number.isFinite(v) && v >= 0) MODEL_COSTS[k] = v;
+      });
     }
     if (tiers && typeof tiers === 'object') {
       Object.keys(tiers).forEach(k => { if (TIER_MODELS[k] !== undefined) TIER_MODELS[k] = tiers[k]; });
@@ -2878,6 +2906,8 @@ function route(prompt, uc, qualityTier, conversationContext) {
     MODEL_COSTS,
     MODAL_MODELS,
     TIER_MODELS,
+    baselineModel,
+    baselineRate,
 
     /** Dynamic config override */
     setConfig,
