@@ -1506,7 +1506,10 @@ body::after {
       <!-- Config -->
       <div class="intel-section">
         <div class="section-label">Configuration</div>
-        <button class="config-btn" id="configToggleBtn" onclick="toggleConfig()">⚙ Edit API Keys</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="config-btn" id="configToggleBtn" onclick="toggleConfig()">⚙ Edit API Keys</button>
+          <button class="config-btn" id="clearCacheBtn" onclick="clearCache()" title="清除這個帳號的語意快取,之後同樣的問題會重新送給模型">⚡ 清除快取</button>
+        </div>
         <div class="config-drawer" id="configDrawer">
           <div class="config-field" style="background:rgba(0,230,118,0.04);border:1px solid rgba(0,230,118,0.15);border-radius:6px;padding:8px 12px;margin-bottom:4px">
             <label style="color:var(--green)">🔒 OpenAI Key</label>
@@ -2219,6 +2222,32 @@ function toggleConfig() {
   if (isOpen) {
     document.getElementById('cfg-casca').value  = CONFIG.CASCA_API_KEY  !== 'YOUR_CASCA_KEY'  ? CONFIG.CASCA_API_KEY  : '';
     document.getElementById('cfg-url').value    = CONFIG.CASCA_BASE_URL;
+  }
+}
+
+// Flush this account's semantic cache (tenant_cache_pool) so demo questions
+// go to the model again instead of being answered from cache.
+// Backend: DELETE /api/dashboard/cache (csk_ key; only the caller's own rows).
+async function clearCache() {
+  if (!CONFIG.CASCA_API_KEY || CONFIG.CASCA_API_KEY === 'YOUR_CASCA_KEY') {
+    showToast('請先在「⚙ Edit API Keys」貼上 csk_ 金鑰');
+    return;
+  }
+  if (!confirm('清除這個帳號的所有快取?\n清除後,同樣的問題會重新送給模型(會產生費用、需要等待)。')) return;
+  const btn = document.getElementById('clearCacheBtn');
+  btn.disabled = true;
+  try {
+    const res = await fetchCasca(`${CONFIG.API_BASE}/api/dashboard/cache`, {
+      method: 'DELETE',
+      headers: { 'Authorization': `Bearer ${CONFIG.CASCA_API_KEY}` },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Casca ${res.status}`);
+    showToast('✓ 快取已清除,之後的問題都會重新詢問模型');
+  } catch (err) {
+    showToast('⚠ ' + describeError(err, { classifyOk: false, model: null }));
+  } finally {
+    btn.disabled = false;
   }
 }
 
