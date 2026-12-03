@@ -2296,6 +2296,87 @@
     return (order[cx] || 0) >= (order[floor] || 0) ? cx : floor;
   }
 
+  // ── Multi-turn policy v2 (contract 2026-12-03 B) ─────────────
+  // Serving-layer decision applied AFTER L1 (+L2). Pure functions, no I/O.
+  //   closing / ack / goodbye            → LOW  (whatever the last tier was)
+  //   continuation of a HIGH turn        → HIGH (overturns "max drop one tier")
+  //   explicit MED task after HIGH       → MED  (translate, rewrite, reformat…)
+  //   simple aside after HIGH            → MED  (drop one tier, as before)
+  //   last tier MED                      → MED minimum (as before)
+  // Closure word lists: zh-TW / zh-CN / en / ja / th / ko / fr / de / es / vi
+  // were checked against a labelled set; it / hi / ar / id carry only
+  // conservative thanks words and are NOT yet validated.
+  const _ACK_WORDS = [
+    // en
+    "thanks?( you)?( so much| a lot| very much| a ton)?", "thx", "ty", "got it", "perfect", "great", "awesome", "cool", "ok(ay)?", "bye", "see (you|ya)", "that'?s all( for (today|now))?", "sounds good", "understood", "makes sense", "super helpful", "very helpful", "helpful", "nice", "cheers",
+    // zh
+    "謝謝你?", "谢谢你?", "謝啦", "谢啦", "感謝", "感谢", "感恩", "多謝", "多谢", "了解了?", "明白了?", "知道了", "收到", "好的?", "沒問題", "没问题", "很清楚了?", "清楚了", "就用這版", "就用这版", "掰掰", "拜拜", "再見", "再见", "嗯嗯?", "踏實多了", "踏实多了", "太好了", "真的很", "心裡", "心里",
+    // ja
+    "ありがとう(ございます|ございました)?", "どうも", "了解(です|しました)?", "わかりました", "分かりました", "承知(しました)?", "助かりました", "助かった", "なるほど", "オッケー", "おk", "またね", "じゃあね", "完璧(です)?", "いいね", "以上です", "大丈夫です",
+    // th
+    "ขอบคุณ(ครับ|ค่ะ|นะ|มาก)*", "ขอบใจ", "เข้าใจแล้ว", "โอเค", "ได้เลย", "เยี่ยม", "รับทราบ", "บาย", "ไว้คุยกัน", "แค่นี้ก่อน", "ครับ", "ค่ะ", "นะ", "มาก", "เลย", "ดีมาก", "ชัดเจน(แล้ว)?", "แล้ว",
+    // ko
+    "감사합니다", "감사해요", "고마워요?", "고맙습니다", "알겠습니다", "알겠어요", "알았어요?", "넵", "네", "좋아요", "완벽해요", "수고하세요", "안녕히 계세요", "잘 가요?",
+    // fr
+    "merci( beaucoup| bien)?", "d'accord", "compris", "parfait", "super", "génial", "au revoir", "à bientôt", "bonne journée", "c'est tout( pour aujourd'hui)?", "ça marche",
+    // de
+    "danke( schön| sehr| dir| ihnen)?", "vielen dank", "alles klar", "verstanden", "perfekt", "prima", "tschüss", "bis bald", "auf wiedersehen", "das war'?s( für heute)?", "passt",
+    // es
+    "(muchas )?gracias", "entendido", "de acuerdo", "perfecto", "genial", "vale", "adiós", "hasta luego", "eso es todo( por hoy)?", "listo",
+    // vi
+    "cảm ơn( bạn| nhiều| nhé| anh| chị| em)*", "cám ơn", "hiểu rồi", "được rồi", "tuyệt vời", "tuyệt", "tạm biệt", "vậy thôi", "ok nhé", "nhé", "ạ",
+    // it / hi / ar / id — thanks words only (not validated)
+    "grazie( mille)?", "धन्यवाद", "शुक्रिया", "شكرا( جزيلا)?", "شكراً( جزيلاً)?", "terima kasih( banyak)?", "makasih",
+  ];
+  const _ACK_RE     = new RegExp('(' + _ACK_WORDS.join('|') + ')', 'giu');
+  const _THANKS_RE  = /(thank|thx|\bty\b|謝|谢|感恩|ありがと|助かり|ขอบคุณ|ขอบใจ|감사|고마|고맙|merci|danke|gracias|cảm ơn|cám ơn|grazie|धन्यवाद|शुक्रिया|شكر|terima kasih|makasih|bye|掰掰|拜拜|再見|再见|またね|บาย|au revoir|tschüss|adiós|tạm biệt)/iu;
+  const _AFFIRM_RE  = /(ok(ay)?|yes|yep|yeah|sure|sounds good|好的?|嗯嗯?|可以|行|沒問題|没问题|はい|うん|オッケー|おk|大丈夫です|โอเค|ได้เลย|ได้|ครับ|ค่ะ|네|넵|좋아요|oui|d'accord|ça marche|ja|passt|alles klar|sí|vale|de acuerdo|được rồi|được|vâng|ừ|ạ|nhé)/giu;
+  // Anything that asks for work or asks a question is never a closing.
+  const _REQUEST_RE = /(\?|？|please|pls|can you|could you|now |then |how|what|why|when|where|which|幫我|帮我|請|请|再|順便|顺便|怎麼|怎么|什麼|什么|幾|几|哪|ください|して|お願い|なぜ|どう|何|ช่วย|ขอ(?!บ)|หน่อย|ด้วย(?!ครับ|ค่ะ)|ไหม|มั้ย|주세요|해줘|부탁|어떻게|뭐|왜|s'il (vous|te) pla[iî]t|peux-tu|pouvez-vous|maintenant|comment|pourquoi|bitte|kannst du|können sie|jetzt|wie |warum|por favor|puedes|ahora|cómo|qué|làm ơn|giúp|hãy|bây giờ|thế nào|tại sao|gì)/iu;
+
+  function isClosure(prompt) {
+    const p = String(prompt == null ? '' : prompt).trim();
+    const len = [...p].length;
+    if (!len || len > 48) return false;
+    if (_REQUEST_RE.test(p)) return false;
+    // A bare "ok" / "好" / "yes" is as likely an answer to the assistant's
+    // question as a goodbye → not a closing; it falls through and inherits.
+    if (!p.replace(_AFFIRM_RE, '').replace(/[\s\p{P}\p{S}\p{Emoji_Presentation}]/gu, '')) return false;
+    _ACK_RE.lastIndex = 0;
+    if (!_ACK_RE.test(p)) return false;                       // must contain an ack / thanks word
+    _ACK_RE.lastIndex = 0;
+    const rest = p.replace(_ACK_RE, '').replace(/[\s\p{P}\p{S}\p{Emoji_Presentation}]/gu, '');
+    if ([...rest].length <= len * 0.25) return true;          // almost nothing but ack words
+    return _THANKS_RE.test(p) && len <= 24;                   // thanks + a short remark
+  }
+
+  /**
+   * @param {{cx:string, l1Rule?:string, l1DynConf?:number, l2Used?:boolean,
+   *          lastTier?:string, prompt:string}} a
+   *   cx = L1 (+L2) result before any serving-layer floor (LOW|MED|HIGH|AMBIG)
+   * @returns {{cx:string, why:string}}  cx is returned unchanged (incl. AMBIG)
+   *   when the policy does not move the tier.
+   */
+  function resolveTurn(a) {
+    const { cx, l1Rule, l1DynConf, l2Used, lastTier, prompt } = a || {};
+    if (!lastTier || !cx) return { cx, why: 'no-ctx' };
+    const ORD = { LOW: 1, MED: 2, HIGH: 3 };
+    const cur = cx === 'AMBIG' ? 'MED' : cx;                  // AMBIG is served by the MED model
+    if (!ORD[cur] || !ORD[lastTier]) return { cx, why: 'unknown-tier' };
+    const out = (next, why) => ({ cx: next === cur ? cx : next, why });
+    if (isClosure(prompt)) return out('LOW', 'closure');
+    if (lastTier === 'HIGH') {
+      if (cur === 'HIGH') return out('HIGH', 'high');
+      const p = String(prompt == null ? '' : prompt).trim();
+      if ([...p].length <= 16 && !/[?？]/.test(p)) return out('HIGH', 'short-continuation');
+      if (cur === 'LOW') return out('MED', 'aside-drop1');
+      const explicitMed = !l2Used && Number(l1DynConf) >= 80 && !/^(R4|R-FRAGMENT)/.test(String(l1Rule || ''));
+      return explicitMed ? out('MED', 'explicit-med-task') : out('HIGH', 'inherit');
+    }
+    if (lastTier === 'MED') return out(ORD[cur] >= 2 ? cur : 'MED', 'med-floor');
+    return out(cur, 'low-ctx');
+  }
+
   // ── v2.3 conv mode helpers ──────────────────────────────────
   function inferDomain(tl) {
     if (/法律|合約|律師|合規|gdpr|hipaa|nda|訴訟|legal|comply|regulation/i.test(tl)) return 'legal';
@@ -2922,6 +3003,12 @@ function route(prompt, uc, qualityTier, conversationContext) {
      *  Idempotent. Used internally by route(), exposed for serving-layer
      *  safety-net (see ADR 2026-05-27 classifier_serving-tier-floor). */
     contextFloor,
+
+    /** Multi-turn policy v2 (contract 2026-12-03 B): closings → LOW,
+     *  continuations of a HIGH turn stay HIGH. Pure; applied by the serving
+     *  layer after L1 (+L2). */
+    resolveTurn,
+    isClosure,
 
     /** Classification only (no model/cost) */
     classify,

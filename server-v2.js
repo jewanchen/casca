@@ -54,6 +54,19 @@ const cascaRoute  = _classifier.route;
 const contextFloor = typeof _classifier.contextFloor === 'function'
                        ? _classifier.contextFloor
                        : (cx, _lastTier) => cx;
+// Multi-turn policy v2 (contract 2026-12-03 B; overturns the 2026-05-27
+// "max drop one tier" decision): closings → LOW, continuations of a HIGH turn
+// stay HIGH. MULTITURN_POLICY=floor restores the old floor without a deploy
+// of new code. Falls back to the floor if the classifier build lacks it.
+const MULTITURN_POLICY = (process.env.MULTITURN_POLICY || 'v2').toLowerCase();
+function applyTurnPolicy({ cx, l1Rule, l1DynConf, l2Used, lastTier, prompt }) {
+  if (!lastTier || !cx) return { cx, why: 'no-ctx' };
+  if (MULTITURN_POLICY !== 'floor' && typeof _classifier.resolveTurn === 'function') {
+    return _classifier.resolveTurn({ cx, l1Rule, l1DynConf, l2Used, lastTier, prompt });
+  }
+  if (cx === 'AMBIG') return { cx, why: 'floor-skip-ambig' };
+  return { cx: contextFloor(cx, lastTier), why: 'floor' };
+}
 const setConfig   = typeof _classifier.setConfig === 'function'
                       ? _classifier.setConfig
                       : () => {};
@@ -2039,11 +2052,16 @@ async function computeClassificationBaselines({ promptText, lastTier, convMode, 
   // ── Serving-layer safety-net floor (mirror lines 2132-2148) ──
   let cxL1L2Floor      = cxL1L2;
   let floorTriggered   = false;
-  if (lastTier && cxL1L2 && cxL1L2 !== 'AMBIG') {
-    const flooredCx = contextFloor(cxL1L2, lastTier);
-    if (flooredCx !== cxL1L2) {
-      cxL1L2Floor    = flooredCx;
+  let turnWhy          = null;
+  if (lastTier && cxL1L2) {
+    const turn = applyTurnPolicy({
+      cx: cxL1L2, l1Rule: l1Out.rule, l1DynConf: dynConf ?? l1Out.confidence,
+      l2Used: !!(l2Result && l2Result.label), lastTier, prompt: promptText,
+    });
+    if (turn.cx !== cxL1L2) {
+      cxL1L2Floor    = turn.cx;
       floorTriggered = true;
+      turnWhy        = turn.why;
     }
   }
 
@@ -2078,7 +2096,7 @@ async function computeClassificationBaselines({ promptText, lastTier, convMode, 
     displayRule += ` [L2-override: ${l1Out.cx}→${l2Result.label} conf=${(l2Result.confidence*100).toFixed(1)}%]`;
   }
   if (floorTriggered) {
-    displayRule += ` [floor: ${cxL1L2}→${cxL1L2Floor} lastTier=${lastTier}]`;
+    displayRule += ` [turn: ${cxL1L2}→${cxL1L2Floor} ${turnWhy} lastTier=${lastTier}]`;
   }
 
   return {
@@ -2437,21 +2455,28 @@ async function chatCompletionHandler(req, res) {
     }
   }
 
-  // ── Serving-layer multi-turn safety-net floor ────────────────────
-  // Per ADR 2026-05-27_classifier_serving-tier-floor.
-  // L1 internally applies contextFloor in many places (line ~2538, 2567 +
-  // 200 LOC of per-language multi-turn rules). L2 override path bypasses
-  // all of that — L2 only sees (prompt, contextPrompt), not lastTier.
-  // Apply contextFloor here as a safety-net for the L2 case. Idempotent:
-  // for L1 path (already floored), this is a no-op; for L2 path, it lifts
-  // LOW → MED when lastTier ≥ MED.
-  // Skip AMBIG (let downstream AMBIG→MED mapping handle).
-  // Log only on change (avoid noise from idempotent no-ops on L1 path).
-  if (lastTier && classifyResult.cx && classifyResult.cx !== 'AMBIG') {
-    const flooredCx = contextFloor(classifyResult.cx, lastTier);
-    if (flooredCx !== classifyResult.cx) {
-      console.log(`[contextFloor] ${classifyResult.cx} → ${flooredCx} (lastTier=${lastTier}, L2_invoked=${!!l2Result})`);
-      classifyResult = { ...classifyResult, cx: flooredCx };
+  // ── Serving-layer multi-turn policy ──────────────────────────────
+  // L2 only sees (prompt, contextPrompt), not lastTier, so the multi-turn
+  // decision is made here, after L1 (+L2). Policy v2 (contract 2026-12-03 B):
+  // closings → LOW, continuations of a HIGH turn stay HIGH, otherwise the old
+  // floor. MULTITURN_POLICY=floor restores the 2026-05-27 behaviour.
+  // Log only on change.
+  if (lastTier && classifyResult.cx) {
+    const turn = applyTurnPolicy({
+      cx:        classifyResult.cx,
+      l1Rule:    classifyResult.rule,
+      l1DynConf: classifyResult.dynamicConfidence ?? classifyResult.confidence,
+      l2Used:    !!(l2Result && l2Result.label),
+      lastTier,
+      prompt:    promptText,
+    });
+    if (turn.cx !== classifyResult.cx) {
+      console.log(`[resolveTurn] ${classifyResult.cx} → ${turn.cx} why=${turn.why} (lastTier=${lastTier}, L2_invoked=${!!l2Result})`);
+      classifyResult = {
+        ...classifyResult,
+        cx:   turn.cx,
+        rule: classifyResult.rule + ` [turn: ${classifyResult.cx}→${turn.cx} ${turn.why}]`,
+      };
     }
   }
 
