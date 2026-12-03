@@ -1116,9 +1116,18 @@ async function deductUsage({ clientId, totalTokens, costUsd, overageRate, isPass
     if (wErr) console.error('[casca] weekly credit error:', wErr.message);
     // If over the credit, the RPC sets quota_paused → next request gets 402.
   } else {
+    // Argument names must match the DB function exactly (PostgREST resolves by
+    // name): (p_client_id, p_plan_id, p_tokens_used, p_overage_rate). The old
+    // call sent p_tokens and no p_plan_id → "Could not find the function", so
+    // plan accounts were never metered (contract 2026-12-03 A).
+    // No plan on this path = a pass-through account without a subscription.
+    // It was never metered here (the call always failed); keep that as-is
+    // rather than start deducting balance with a NULL plan.
+    if (!clientInfo?.plan_id) return;
     const { error: billingErr } = await supabase.rpc('account_usage_and_deduct', {
       p_client_id:    clientId,
-      p_tokens:       totalTokens,
+      p_plan_id:      clientInfo.plan_id,
+      p_tokens_used:  Math.max(0, Math.round(Number(totalTokens) || 0)),
       p_overage_rate: overageRate ?? 1.00,
     });
     if (billingErr) console.error('[casca] billing deduct error:', billingErr.message);
