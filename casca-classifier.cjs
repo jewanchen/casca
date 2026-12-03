@@ -2306,48 +2306,73 @@
   // Closure word lists: zh-TW / zh-CN / en / ja / th / ko / fr / de / es / vi
   // were checked against a labelled set; it / hi / ar / id carry only
   // conservative thanks words and are NOT yet validated.
-  const _ACK_WORDS = [
+  // A closing is a short message made ONLY of thanks / ack / goodbye words
+  // plus filler. Anything left over ("thanks, continue", "thanks — fix the
+  // bug") means there is work in it → not a closing (review B1: the costly
+  // mistake is sending real work to the cheapest model, so this is strict).
+  const _CLOSE_LATIN = [
     // en
-    "thanks?( you)?( so much| a lot| very much| a ton)?", "thx", "ty", "got it", "perfect", "great", "awesome", "cool", "ok(ay)?", "bye", "see (you|ya)", "that'?s all( for (today|now))?", "sounds good", "understood", "makes sense", "super helpful", "very helpful", "helpful", "nice", "cheers",
-    // zh
-    "謝謝你?", "谢谢你?", "謝啦", "谢啦", "感謝", "感谢", "感恩", "多謝", "多谢", "了解了?", "明白了?", "知道了", "收到", "好的?", "沒問題", "没问题", "很清楚了?", "清楚了", "就用這版", "就用这版", "掰掰", "拜拜", "再見", "再见", "嗯嗯?", "踏實多了", "踏实多了", "太好了", "真的很", "心裡", "心里",
-    // ja
-    "ありがとう(ございます|ございました)?", "どうも", "了解(です|しました)?", "わかりました", "分かりました", "承知(しました)?", "助かりました", "助かった", "なるほど", "オッケー", "おk", "またね", "じゃあね", "完璧(です)?", "いいね", "以上です", "大丈夫です",
-    // th
-    "ขอบคุณ(ครับ|ค่ะ|นะ|มาก)*", "ขอบใจ", "เข้าใจแล้ว", "โอเค", "ได้เลย", "เยี่ยม", "รับทราบ", "บาย", "ไว้คุยกัน", "แค่นี้ก่อน", "ครับ", "ค่ะ", "นะ", "มาก", "เลย", "ดีมาก", "ชัดเจน(แล้ว)?", "แล้ว",
-    // ko
-    "감사합니다", "감사해요", "고마워요?", "고맙습니다", "알겠습니다", "알겠어요", "알았어요?", "넵", "네", "좋아요", "완벽해요", "수고하세요", "안녕히 계세요", "잘 가요?",
+    "thank you", "thanks", "thx", "ty", "got it", "perfect", "great", "awesome", "cool", "bye", "goodbye", "see you", "see ya", "that's all", "that is all", "sounds good", "understood", "makes sense", "helpful", "cheers", "appreciate it", "appreciated",
     // fr
-    "merci( beaucoup| bien)?", "d'accord", "compris", "parfait", "super", "génial", "au revoir", "à bientôt", "bonne journée", "c'est tout( pour aujourd'hui)?", "ça marche",
+    "merci", "compris", "parfait", "génial", "au revoir", "à bientôt", "bonne journée", "bonne soirée", "c'est tout",
     // de
-    "danke( schön| sehr| dir| ihnen)?", "vielen dank", "alles klar", "verstanden", "perfekt", "prima", "tschüss", "bis bald", "auf wiedersehen", "das war'?s( für heute)?", "passt",
+    "danke", "dankeschön", "vielen dank", "verstanden", "perfekt", "prima", "tschüss", "bis bald", "auf wiedersehen", "das war's", "das wars",
     // es
-    "(muchas )?gracias", "entendido", "de acuerdo", "perfecto", "genial", "vale", "adiós", "hasta luego", "eso es todo( por hoy)?", "listo",
+    "gracias", "entendido", "perfecto", "genial", "adiós", "adios", "hasta luego", "chao", "eso es todo",
     // vi
-    "cảm ơn( bạn| nhiều| nhé| anh| chị| em)*", "cám ơn", "hiểu rồi", "được rồi", "tuyệt vời", "tuyệt", "tạm biệt", "vậy thôi", "ok nhé", "nhé", "ạ",
-    // it / hi / ar / id — thanks words only (not validated)
-    "grazie( mille)?", "धन्यवाद", "शुक्रिया", "شكرا( جزيلا)?", "شكراً( جزيلاً)?", "terima kasih( banyak)?", "makasih",
+    "cảm ơn", "cám ơn", "hiểu rồi", "tuyệt vời", "tạm biệt", "vậy thôi", "thế thôi",
+    // it / id — thanks only (not validated)
+    "grazie", "terima kasih", "makasih",
   ];
-  const _ACK_RE     = new RegExp('(' + _ACK_WORDS.join('|') + ')', 'giu');
-  const _THANKS_RE  = /(thank|thx|\bty\b|謝|谢|感恩|ありがと|助かり|ขอบคุณ|ขอบใจ|감사|고마|고맙|merci|danke|gracias|cảm ơn|cám ơn|grazie|धन्यवाद|शुक्रिया|شكر|terima kasih|makasih|bye|掰掰|拜拜|再見|再见|またね|บาย|au revoir|tschüss|adiós|tạm biệt)/iu;
-  const _AFFIRM_RE  = /(ok(ay)?|yes|yep|yeah|sure|sounds good|好的?|嗯嗯?|可以|行|沒問題|没问题|はい|うん|オッケー|おk|大丈夫です|โอเค|ได้เลย|ได้|ครับ|ค่ะ|네|넵|좋아요|oui|d'accord|ça marche|ja|passt|alles klar|sí|vale|de acuerdo|được rồi|được|vâng|ừ|ạ|nhé)/giu;
-  // Anything that asks for work or asks a question is never a closing.
-  const _REQUEST_RE = /(\?|？|please|pls|can you|could you|now |then |how|what|why|when|where|which|幫我|帮我|請|请|再|順便|顺便|怎麼|怎么|什麼|什么|幾|几|哪|ください|して|お願い|なぜ|どう|何|ช่วย|ขอ(?!บ)|หน่อย|ด้วย(?!ครับ|ค่ะ)|ไหม|มั้ย|주세요|해줘|부탁|어떻게|뭐|왜|s'il (vous|te) pla[iî]t|peux-tu|pouvez-vous|maintenant|comment|pourquoi|bitte|kannst du|können sie|jetzt|wie |warum|por favor|puedes|ahora|cómo|qué|làm ơn|giúp|hãy|bây giờ|thế nào|tại sao|gì)/iu;
+  const _CLOSE_OTHER = [
+    // zh
+    "謝謝", "谢谢", "謝啦", "谢啦", "感謝", "感谢", "感恩", "多謝", "多谢", "了解", "明白", "知道了", "收到", "清楚了", "掰掰", "拜拜", "再見", "再见", "辛苦了", "太好了", "就用這版", "就用这版", "就這樣", "就这样",
+    // ja
+    "ありがとうございました", "ありがとうございます", "ありがとう", "どうも", "了解しました", "了解です", "わかりました", "分かりました", "承知しました", "承知", "助かりました", "助かった", "なるほど", "またね", "じゃあね", "完璧", "以上です", "失礼します", "参考になりました", "いい感じ", "助かる", "ありがと",
+    // th
+    "ขอบคุณ", "ขอบใจ", "เข้าใจแล้ว", "รับทราบ", "บาย", "ไว้คุยกัน", "แค่นี้ก่อน", "เยี่ยม", "ชัดเจนแล้ว", "เรียบร้อย",
+    // ko
+    "감사합니다", "감사해요", "고마워요", "고마워", "고맙습니다", "알겠습니다", "알겠어요", "완벽해요", "수고하세요", "수고", "안녕히 계세요",
+    // hi / ar — thanks only (not validated)
+    "धन्यवाद", "शुक्रिया", "شكرا جزيلا", "شكرا",
+  ];
+  // Filler that may surround a closing word without turning it into work.
+  const _FILL_LATIN = [
+    "ok", "okay", "yes", "yeah", "yep", "sure", "so much", "very much", "a lot", "a ton", "really", "very", "super", "so", "you", "this is", "that is", "this was", "that was", "that's", "it's", "all", "for now", "for today", "for your help", "for the help", "again", "everything", "have a nice day", "have a good one", "nice", "good", "clear", "all clear", "all good",
+    "beaucoup", "bien", "d'accord", "c'est", "pour aujourd'hui", "oui", "très",
+    "schön", "sehr", "dir", "ihnen", "alles klar", "für heute", "ja", "gut", "passt",
+    "muchas", "muchísimas", "de acuerdo", "vale", "sí", "si", "por hoy", "listo", "todo", "nada más", "muy",
+    "bạn", "nhiều", "nhé", "anh", "chị", "em", "ạ", "được rồi", "vâng", "rồi",
+    "mille", "banyak",
+  ];
+  const _FILL_OTHER = [
+    "好的", "好", "嗯", "喔", "哦", "啦", "了", "很", "你", "您", "真的", "非常", "沒問題", "没问题",
+    "はい", "うん", "です", "ね", "よ", "本当に", "大丈夫", "オッケー", "とても", "めっちゃ",
+    "ครับ", "ค่ะ", "คะ", "นะ", "มาก", "เลย", "จริงๆ", "โอเค", "ได้เลย", "ดีมาก", "ช่วยได้เยอะ",
+    "네", "넵", "정말", "좋아요", "요",
+    "جزيلا", "बहुत",
+  ];
+  const _reAlt   = (arr) => [...arr].sort((x, y) => y.length - x.length)
+    .map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const _reWordL = (arr) => new RegExp('(?<![\\p{L}\\p{N}])(?:' + _reAlt(arr) + ')(?![\\p{L}\\p{N}])', 'giu');
+  const _CLOSE_L_RE = _reWordL(_CLOSE_LATIN);
+  const _CLOSE_O_RE = new RegExp(_reAlt(_CLOSE_OTHER), 'gu');
+  const _FILL_L_RE  = _reWordL(_FILL_LATIN);
+  const _FILL_O_RE  = new RegExp(_reAlt(_FILL_OTHER), 'gu');
+  const _JUNK_RE    = /[\s\p{P}\p{S}\p{M}\p{Emoji_Presentation}ー]/gu;
+  // Interrogatives: a short question is never a "continue".
+  const _ASK_RE = /[?？]|(?<![\p{L}])(?:what|how|why|when|where|who|which|qu[eé]|c[oó]mo|por qu[eé]|cu[aá]ndo|d[oó]nde|comment|pourquoi|quand|où|quel(?:le)?s?|wie|was|warum|wann|wo|welche[rs]?)(?![\p{L}])|什麼|什么|怎麼|怎么|幾|几|哪|嗎|吗|呢|多少|何|なぜ|どう(?!も)|ですか|ますか|อะไร|ทำไม|ยังไง|อย่างไร|ไหม|มั้ย|กี่|เท่าไหร่|뭐|왜|어떻게|언제|어디|몇|까요|나요|gì|tại sao|thế nào|bao nhiêu|khi nào|ở đâu/iu;
 
   function isClosure(prompt) {
-    const p = String(prompt == null ? '' : prompt).trim();
-    const len = [...p].length;
-    if (!len || len > 48) return false;
-    if (_REQUEST_RE.test(p)) return false;
-    // A bare "ok" / "好" / "yes" is as likely an answer to the assistant's
-    // question as a goodbye → not a closing; it falls through and inherits.
-    if (!p.replace(_AFFIRM_RE, '').replace(/[\s\p{P}\p{S}\p{Emoji_Presentation}]/gu, '')) return false;
-    _ACK_RE.lastIndex = 0;
-    if (!_ACK_RE.test(p)) return false;                       // must contain an ack / thanks word
-    _ACK_RE.lastIndex = 0;
-    const rest = p.replace(_ACK_RE, '').replace(/[\s\p{P}\p{S}\p{Emoji_Presentation}]/gu, '');
-    if ([...rest].length <= len * 0.25) return true;          // almost nothing but ack words
-    return _THANKS_RE.test(p) && len <= 24;                   // thanks + a short remark
+    if (typeof prompt !== 'string' || prompt.length > 200) return false;
+    const p = prompt.normalize('NFKC').replace(/[’‘`]/g, "'").trim().toLowerCase();
+    if (!p || [...p].length > 60) return false;
+    if (/[?？]/.test(p)) return false;
+    // String.replace with a /g regex resets lastIndex itself — no shared state.
+    const noClose = p.replace(_CLOSE_L_RE, ' ').replace(_CLOSE_O_RE, ' ');
+    if (noClose === p) return false;                           // no thanks / ack / goodbye word at all
+    const rest = noClose.replace(_FILL_L_RE, ' ').replace(_FILL_O_RE, ' ').replace(_JUNK_RE, '');
+    return rest.length === 0;                                  // nothing but closing words + filler
   }
 
   /**
@@ -2368,7 +2393,7 @@
     if (lastTier === 'HIGH') {
       if (cur === 'HIGH') return out('HIGH', 'high');
       const p = String(prompt == null ? '' : prompt).trim();
-      if ([...p].length <= 16 && !/[?？]/.test(p)) return out('HIGH', 'short-continuation');
+      if (p.length <= 64 && [...p].length <= 16 && !_ASK_RE.test(p)) return out('HIGH', 'short-continuation');
       if (cur === 'LOW') return out('MED', 'aside-drop1');
       const explicitMed = !l2Used && Number(l1DynConf) >= 80 && !/^(R4|R-FRAGMENT)/.test(String(l1Rule || ''));
       return explicitMed ? out('MED', 'explicit-med-task') : out('HIGH', 'inherit');

@@ -18,6 +18,33 @@ test('requests, questions, continuations and bare affirmatives are not closures'
     assert.equal(isClosure(p), false, String(p));
 });
 
+test('review B1: thanks + an instruction is work, never a closing', () => {
+  for (const p of ['thanks, make it shorter', 'Thanks. Fix the bug', 'ok thanks, continue', 'thanks, go on', 'thx, add unit tests',
+    'thanks, same for Q3', 'thanks, rewrite the intro', '感謝,繼續', '好,謝謝,繼續', '謝謝,繼續寫第三章', '謝謝,翻成英文', '谢谢 接着算下一年',
+    'ありがとう、続けて', 'ありがとう。次は第二章を書いて', 'ขอบคุณครับ ทำต่อเลย', 'ต่อเลยนะครับ', 'merci, continue', 'danke, weiter',
+    'gracias, sigue', 'cảm ơn, tiếp tục', '고마워요, 계속', 'ok great, go', 'ok sounds good, next', 'cool, ok, perfect: do it',
+    'Thanksgiving menu ideas', 'write a thank you note', 'goodbye email for Sam', '寫封感謝信給客戶']) {
+    assert.equal(isClosure(p), false, p);
+    assert.notEqual(resolveTurn({ cx: 'MED', lastTier: 'HIGH', prompt: p }).cx, 'LOW', p);
+  }
+});
+
+test('review S1: closings with 再見 / どうも / 了解です / curly apostrophes', () => {
+  for (const p of ['再見', '謝謝,再見', '谢谢,再见', 'どうも', 'どうもありがとう', '了解です', '了解しました',
+    'thanks, that’s all for today', 'that’s all', '以上です。失礼します。'])
+    assert.equal(isClosure(p), true, p);
+});
+
+test('review S2: a short question after HIGH is not promoted as a continuation', () => {
+  for (const p of ['what time is it', '幾點了', 'why', 'それは何'])
+    assert.equal(resolveTurn({ cx: 'LOW', lastTier: 'HIGH', prompt: p }).cx, 'MED', p);
+});
+
+test('long or non-string prompts are cheap and never closings', () => {
+  assert.equal(isClosure('thanks '.repeat(300000)), false);
+  assert.equal(isClosure(42), false);
+});
+
 test('no lastTier → unchanged', () => {
   for (const cx of ['LOW', 'MED', 'HIGH', 'AMBIG'])
     assert.equal(resolveTurn({ cx, prompt: 'thanks' }).cx, cx);

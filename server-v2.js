@@ -1105,11 +1105,12 @@ async function callLLM(provider, messages) {
 // Zero-log mode used to call account_usage_and_deduct unconditionally, which
 // let free/trial users bypass the weekly credit with X-Casca-Log: false.
 async function deductUsage({ clientId, totalTokens, costUsd, overageRate, isPassthrough }) {
-  const { data: clientInfo } = await supabase
+  const { data: clientInfo, error: clientErr } = await supabase
     .from('clients')
     .select('account_type, plan_id')
     .eq('id', clientId)
     .maybeSingle();
+  if (clientErr) console.error('[casca] deductUsage: client lookup failed — usage may not be metered:', clientErr.message);
 
   // Request mode decides (review S1); the cost-based guess is only a fallback
   // for jobs queued before this field existed.
@@ -2120,7 +2121,7 @@ async function computeClassificationBaselines({ promptText, lastTier, convMode, 
       input_cx:    cxL1L2,
       output_cx:   cxL1L2Floor,
       triggered:   floorTriggered,
-      policy:      'max-drop-1-tier',
+      policy:      MULTITURN_POLICY === 'floor' ? 'max-drop-1-tier' : 'v2: closing→LOW, HIGH continuation stays HIGH',
       lastTier:    lastTier || null,
     },
     final_cx_baselines: {
@@ -2472,10 +2473,12 @@ async function chatCompletionHandler(req, res) {
     });
     if (turn.cx !== classifyResult.cx) {
       console.log(`[resolveTurn] ${classifyResult.cx} → ${turn.cx} why=${turn.why} (lastTier=${lastTier}, L2_invoked=${!!l2Result})`);
+      // Kept out of `rule`: that string is the rule_accuracy_stats key and
+      // goes into api_logs / training samples (review S3).
       classifyResult = {
         ...classifyResult,
-        cx:   turn.cx,
-        rule: classifyResult.rule + ` [turn: ${classifyResult.cx}→${turn.cx} ${turn.why}]`,
+        turnPolicy: { from: classifyResult.cx, to: turn.cx, why: turn.why, lastTier },
+        cx: turn.cx,
       };
     }
   }
@@ -2647,6 +2650,7 @@ async function chatCompletionHandler(req, res) {
     baselineCostUsd: baseCost,
     latencyMs:   Date.now() - t0,
     rule:        classifyResult.rule,
+    turn:        classifyResult.turnPolicy || null,
     lang:        classifyResult.lang,
     autoLearn:   classifyResult.autoLearn,
     tokensIn,
