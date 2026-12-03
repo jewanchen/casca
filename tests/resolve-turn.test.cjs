@@ -5,7 +5,7 @@ const { isClosure, resolveTurn, contextFloor } = require('../casca-classifier.cj
 
 test('closings in the validated languages are closures', () => {
   for (const p of ['Got it, thanks.', 'ok bye!', "thanks so much, that's all for today", 'this is super helpful, thank you',
-    'thanks for everything', 'no thanks', 'never mind', '謝謝', '了解。', 'OK 就用這版,感恩', '谢谢你', '不用了謝謝', '算了',
+    'thanks for everything', 'never mind', 'thanks, that is all', '謝謝', '了解。', '就這樣,謝謝', '收到,謝謝', '谢谢你', '不用了謝謝', '算了',
     'ありがとうございます', 'ขอบคุณครับ', '감사합니다!', 'merci beaucoup', 'vielen Dank, das war\'s für heute',
     'gracias, eso es todo', 'cảm ơn bạn nhiều nhé', 'thanks 🙋‍♂️'])
     assert.equal(isClosure(p), true, p);
@@ -24,7 +24,6 @@ test('review r2 S2/S4: short continuations vs questions vs explicit MED tasks af
   for (const p of ['繼續', 'continue', '多給幾個例子', '再舉幾個例子', '無論如何繼續', 'どうぞ続けて', 'wie zuvor', 'como antes', 'add a comment', 'the second one', 'yes'])
     assert.deepEqual(resolveTurn({ cx: 'LOW', lastTier: 'HIGH', prompt: p }), { cx: 'HIGH', why: 'short-continuation' }, p);
   assert.equal(resolveTurn({ cx: 'MED', lastTier: 'HIGH', prompt: '翻成英文', l1Rule: 'R3: 中等任務關鍵字 → MED', l1DynConf: 90, l2Used: false }).why, 'explicit-med-task');
-  assert.equal(resolveTurn({ cx: 'LOW', lastTier: 'HIGH', prompt: 'stop' }).cx, 'LOW');
   // R1 says LOW; L1's internal floor lifted it to MED → still a continuation, not an explicit MED task
   assert.equal(resolveTurn({ cx: 'MED', lastTier: 'HIGH', prompt: 'go deeper on the small business part', l1Rule: 'R1: 查詢/定義/短 token → LOW', l1DynConf: 95, l2Used: false }).cx, 'HIGH');
 });
@@ -106,4 +105,26 @@ test('bad input does not throw', () => {
   assert.doesNotThrow(() => resolveTurn());
   assert.doesNotThrow(() => resolveTurn({ cx: 'MED', lastTier: 'WEIRD', prompt: 42 }));
   assert.equal(resolveTurn({ cx: 'MED', lastTier: 'WEIRD', prompt: 'x' }).cx, 'MED');
+});
+
+test('review r3: finality + affirmative, status reports, thanks + work, abort words', () => {
+  // S1 — "yes, do it that way" / end of a brief is not a goodbye
+  for (const p of ['好,就這樣', '可以,就這樣', '好 就这样', 'ok, 就這樣', 'はい、以上です', "ok, that's all", "yes, that's all", 'OK 就用這版,感恩'])
+    assert.equal(isClosure(p), false, p);
+  // S2 — status reports, S4 — abort words are not forced to LOW
+  for (const p of ['停了', '收到了', '你收到了', 'เรียบร้อยครับ', 'เรียบร้อย', 'stop', 'no stop', 'no', 'no thanks', '停'])
+    assert.equal(isClosure(p), false, p);
+  // S3 — thanks + work in a short reply still continues the HIGH thread
+  for (const p of ['thanks, continue', '謝謝,繼續', '收到,繼續', '了解,下一步', 'got it, next', '1, thanks', 'option b, thanks', '算了 用第一版'])
+    assert.deepEqual(resolveTurn({ cx: 'LOW', lastTier: 'HIGH', prompt: p }), { cx: 'HIGH', why: 'short-continuation' }, p);
+  // a bare thanks after HIGH is a closing, not a continuation
+  assert.equal(resolveTurn({ cx: 'LOW', lastTier: 'HIGH', prompt: '謝謝' }).cx, 'LOW');
+});
+
+test('explicit MED needs confidence ≥ 80; odd prompt types on the HIGH path do not throw', () => {
+  assert.equal(resolveTurn({ cx: 'MED', lastTier: 'HIGH', prompt: 'translate the summary into English for my boss', l1Rule: 'R3: 中等任務關鍵字 → MED', l1DynConf: 70, l2Used: false }).cx, 'HIGH');
+  for (const prompt of [null, undefined, 42, {}, []])
+    assert.doesNotThrow(() => resolveTurn({ cx: 'MED', lastTier: 'HIGH', prompt }));
+  for (const p of ['¿Qué hora es', '"why"', 'but why?'])
+    assert.equal(resolveTurn({ cx: 'LOW', lastTier: 'HIGH', prompt: p }).cx, 'MED', p);
 });

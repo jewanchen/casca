@@ -2474,12 +2474,11 @@ async function chatCompletionHandler(req, res) {
     if (turn.cx !== classifyResult.cx) {
       console.log(`[resolveTurn] ${classifyResult.cx} → ${turn.cx} why=${turn.why} (lastTier=${lastTier}, L2_invoked=${!!l2Result})`);
       // Not appended to `rule` (it is the rule_accuracy_stats key and goes to
-      // api_logs / training samples; review S3). originalCx records the
-      // pre-policy tier in api_logs unless an earlier override already set it.
+      // api_logs / training samples; review S3). originalCx (L1's raw tier)
+      // is left as L1 set it; the move itself is in turnPolicy / _casca.turn.
       classifyResult = {
         ...classifyResult,
         turnPolicy: { from: classifyResult.cx, to: turn.cx, why: turn.why, lastTier },
-        originalCx: classifyResult.originalCx ?? classifyResult.cx,
         cx: turn.cx,
       };
     }

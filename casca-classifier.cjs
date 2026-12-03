@@ -2314,29 +2314,34 @@
   // write the full version?"), so an affirmative makes it a closing only when
   // a goodbye / finality word is also there (review r2 S1).
   const _THANK_LATIN = [
-    "thank you", "thankyou", "thanks", "thx", "ty", "got it", "understood", "makes sense", "helpful", "cheers", "appreciate it", "appreciated", "never mind", "nevermind", "nvm", "stop", "super helpful", "very helpful", "really helpful",
+    "thank you", "thankyou", "thanks", "thx", "ty", "got it", "understood", "makes sense", "helpful", "cheers", "appreciate it", "appreciated", "never mind", "nevermind", "nvm", "super helpful", "very helpful", "really helpful",
     "merci", "compris", "danke", "dankeschön", "vielen dank", "verstanden", "gracias", "entendido",
     "cảm ơn", "cám ơn", "hiểu rồi",
     "grazie", "terima kasih", "makasih",                         // it / id — not validated
   ];
   const _THANK_OTHER = [
-    "謝謝", "谢谢", "謝啦", "谢啦", "感謝", "感谢", "感恩", "多謝", "多谢", "了解", "明白", "知道了", "收到", "清楚了", "辛苦了", "算了", "不用了", "停",
+    "謝謝", "谢谢", "謝啦", "谢啦", "感謝", "感谢", "感恩", "多謝", "多谢", "了解", "明白", "知道了", "清楚了", "辛苦了", "算了", "不用了",
     "ありがとうございました", "ありがとうございます", "ありがとう", "ありがと", "どうも", "了解しました", "了解です", "わかりました", "分かりました", "承知しました", "承知", "助かりました", "助かった", "助かる", "なるほど", "参考になりました",
-    "ขอบคุณ", "ขอบใจ", "เข้าใจแล้ว", "รับทราบ", "ชัดเจนแล้ว", "เรียบร้อย",
+    "ขอบคุณ", "ขอบใจ", "เข้าใจแล้ว", "รับทราบ", "ชัดเจนแล้ว",
     "감사합니다", "감사해요", "고마워요", "고마워", "고맙습니다", "알겠습니다", "알겠어요",
     "धन्यवाद", "शुक्रिया", "شكرا جزيلا", "شكرا",                    // hi / ar — not validated
   ];
   const _BYE_LATIN = [
-    "bye", "goodbye", "see you", "see ya", "that's all", "that is all", "have a nice day", "have a good one",
-    "au revoir", "à bientôt", "bonne journée", "bonne soirée", "c'est tout",
-    "tschüss", "bis bald", "auf wiedersehen", "das war's", "das wars",
-    "adiós", "adios", "hasta luego", "chao", "eso es todo", "nada más",
-    "tạm biệt", "vậy thôi", "thế thôi",
+    "bye", "goodbye", "see you", "see ya", "have a nice day", "have a good one",
+    "au revoir", "à bientôt", "bonne journée", "bonne soirée",
+    "tschüss", "bis bald", "auf wiedersehen",
+    "adiós", "adios", "hasta luego", "chao",
+    "tạm biệt",
   ];
+  // Finality ("that's all", "就這樣") also ends a brief or accepts an offer
+  // ("好,就這樣" = "yes, do it that way"), so unlike a farewell it does not
+  // override an affirmative (review r3 S1).
+  const _FINAL_LATIN = ["that's all", "that is all", "c'est tout", "das war's", "das wars", "eso es todo", "nada más", "vậy thôi", "thế thôi"];
+  const _FINAL_OTHER = ["就用這版", "就用这版", "就這樣", "就这样", "以上です", "แค่นี้ก่อน"];
   const _BYE_OTHER = [
-    "掰掰", "拜拜", "再見", "再见", "就用這版", "就用这版", "就這樣", "就这样",
-    "またね", "じゃあね", "以上です", "失礼します",
-    "บาย", "ไว้คุยกัน", "แค่นี้ก่อน",
+    "掰掰", "拜拜", "再見", "再见",
+    "またね", "じゃあね", "失礼します",
+    "บาย", "ไว้คุยกัน",
     "수고하세요", "수고", "안녕히 계세요",
   ];
   // Affirmatives / approvals: filler next to a goodbye, but on their own (or
@@ -2354,7 +2359,7 @@
   ];
   // Pure filler: never work, never an answer.
   const _FILL_LATIN = [
-    "no", "so much", "very much", "a lot", "a ton", "really", "very", "so", "you", "this is", "that is", "this was", "that was", "that's", "it's", "for now", "for today", "for your help", "for the help", "for everything", "man",
+    "so much", "very much", "a lot", "a ton", "really", "very", "so", "you", "this is", "that is", "this was", "that was", "that's", "it's", "for now", "for today", "for your help", "for the help", "for everything", "man",
     "beaucoup", "bien", "c'est", "pour aujourd'hui", "pour tout", "très",
     "schön", "sehr", "dir", "ihnen", "für heute",
     "muchas", "muchísimas", "por hoy", "por todo", "muy",
@@ -2362,7 +2367,7 @@
     "mille", "banyak", "ya",
   ];
   const _FILL_OTHER = [
-    "喔", "哦", "啦", "了", "很", "你", "您", "真的", "非常", "你的幫忙", "你的帮忙",
+    "收到", "喔", "哦", "啦", "了", "很", "你", "您", "真的", "非常", "你的幫忙", "你的帮忙",
     "です", "ね", "よ", "本当に", "とても", "めっちゃ",
     "ครับ", "ค่ะ", "คะ", "นะ", "มาก", "เลย", "จริงๆ", "ช่วยได้เยอะ",
     "정말", "요",
@@ -2374,6 +2379,7 @@
   const _reOther = (arr) => new RegExp(_reAlt(arr), 'gu');
   const _THANK_L_RE  = _reWordL(_THANK_LATIN),  _THANK_O_RE  = _reOther(_THANK_OTHER);
   const _BYE_L_RE    = _reWordL(_BYE_LATIN),    _BYE_O_RE    = _reOther(_BYE_OTHER);
+  const _FINAL_L_RE  = _reWordL(_FINAL_LATIN),  _FINAL_O_RE  = _reOther(_FINAL_OTHER);
   const _AFFIRM_L_RE = _reWordL(_AFFIRM_LATIN), _AFFIRM_O_RE = _reOther(_AFFIRM_OTHER);
   const _FILL_L_RE   = _reWordL(_FILL_LATIN),   _FILL_O_RE   = _reOther(_FILL_OTHER);
   const _JUNK_RE     = /[\s\p{P}\p{S}\p{M}\p{Cf}\p{Emoji_Presentation}ー]/gu;
@@ -2383,23 +2389,26 @@
   // (幾 / 何 / 哪 alone also mean "a few / any", review r2 S2).
   const _ASK_RE = /[?？]|^(?:(?:btw|and|so|ok|okay|y|et|und|pero|mais|aber)[\s,]+)*(?:what|how|why|when|where|who|which|qué|cómo|por qué|cuándo|dónde|pourquoi|quand|où|quel(?:le)?s?|warum|wann|welche[rs]?)(?![\p{L}])|什麼|什么|怎麼|怎么|為什麼|为什么|幾點|几点|幾條|几条|幾歲|几岁|多少|哪裡|哪里|哪個|哪个|哪些|哪一|嗎|吗|なぜ|なんで|ですか|ますか|何ですか|何時|อะไร|ทำไม|ยังไง|อย่างไร|ไหม|มั้ย|กี่|เท่าไหร่|뭐|왜|어떻게|언제|어디|까요|나요|(?<![\p{L}])(?:là gì|cái gì|tại sao|thế nào|bao nhiêu|khi nào|ở đâu)(?![\p{L}])/iu;
 
+  const _isQuestion = (p) => _ASK_RE.test(p.normalize('NFKC').replace(/^[\s\p{P}]+/u, ''));
+
   function _closingParts(prompt) {
     if (typeof prompt !== 'string' || prompt.length > 200) return null;
     const p = prompt.normalize('NFKC').replace(/[’‘`]/g, "'").trim().toLowerCase();
     if (!p || [...p].length > 60 || /[?？]/.test(p)) return null;
     // String.replace with a /g regex resets lastIndex itself — no shared state.
     const a = p.replace(_BYE_L_RE, ' ').replace(_BYE_O_RE, ' ');
-    const b = a.replace(_THANK_L_RE, ' ').replace(_THANK_O_RE, ' ');
+    const f = a.replace(_FINAL_L_RE, ' ').replace(_FINAL_O_RE, ' ');
+    const b = f.replace(_THANK_L_RE, ' ').replace(_THANK_O_RE, ' ');
     const c = b.replace(_AFFIRM_L_RE, ' ').replace(_AFFIRM_O_RE, ' ');
     const rest = c.replace(_FILL_L_RE, ' ').replace(_FILL_O_RE, ' ').replace(_JUNK_RE, '');
-    return { bye: a !== p, thank: b !== a, affirm: c !== b, rest };
+    return { bye: a !== p, final: f !== a, thank: b !== f, affirm: c !== b, rest };
   }
 
   function isClosure(prompt) {
     const x = _closingParts(prompt);
     if (!x || x.rest.length) return false;                     // work or content left over
-    if (x.bye) return true;                                    // goodbye / "that's all"
-    return x.thank && !x.affirm;                               // plain thanks; "yes, thanks" may accept an offer
+    if (x.bye) return true;                                    // an unambiguous farewell
+    return (x.thank || x.final) && !x.affirm;                  // "yes, thanks" / "好,就這樣" may accept an offer
   }
 
   /**
@@ -2429,9 +2438,10 @@
       if (explicitMed) return out('MED', 'explicit-med-task');
       const p  = typeof prompt === 'string' ? prompt.trim() : '';
       const cp = _closingParts(prompt);
-      // Short reply that is not a question and carries no thanks / goodbye
+      // Short reply that is not a question and is not just thanks / goodbye
       // ("繼續", "the second one", "yes") → same thread, same tier.
-      if (p && p.length <= 64 && [...p].length <= 16 && !_ASK_RE.test(p) && !(cp && (cp.thank || cp.bye)))
+      if (p && p.length <= 64 && [...p].length <= 16 && !_isQuestion(p) &&
+          !(cp && !cp.rest.length && (cp.thank || cp.bye || cp.final)))
         return out('HIGH', 'short-continuation');
       if (cur === 'LOW') return out('MED', 'aside-drop1');
       return out('HIGH', 'inherit');
