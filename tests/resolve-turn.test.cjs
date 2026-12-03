@@ -4,16 +4,35 @@ const assert = require('node:assert/strict');
 const { isClosure, resolveTurn, contextFloor } = require('../casca-classifier.cjs');
 
 test('closings in the validated languages are closures', () => {
-  for (const p of ['great, thanks', 'Got it, thanks.', 'perfect', 'ok bye!', "thanks so much, that's all for today",
-    '謝謝', '好 很清楚了 謝啦', '了解。', 'OK 就用這版,感恩', '谢谢你', 'ありがとうございます', 'ขอบคุณครับ',
-    '감사합니다!', 'merci beaucoup', 'vielen Dank, das war\'s für heute', 'gracias, eso es todo', 'cảm ơn bạn nhiều nhé'])
+  for (const p of ['Got it, thanks.', 'ok bye!', "thanks so much, that's all for today", 'this is super helpful, thank you',
+    'thanks for everything', 'no thanks', 'never mind', '謝謝', '了解。', 'OK 就用這版,感恩', '谢谢你', '不用了謝謝', '算了',
+    'ありがとうございます', 'ขอบคุณครับ', '감사합니다!', 'merci beaucoup', 'vielen Dank, das war\'s für heute',
+    'gracias, eso es todo', 'cảm ơn bạn nhiều nhé', 'thanks 🙋‍♂️'])
     assert.equal(isClosure(p), true, p);
+});
+
+test('review r2 S1: an affirmative (maybe accepting an offer) is not a closing without a goodbye', () => {
+  for (const p of ['yes thanks', 'Yes, thank you!', 'sure, thanks', 'ok, thanks', 'great, thanks', 'sounds good', 'perfect', 'yes, perfect',
+    '好,謝謝', '好的,謝謝', 'はい、ありがとう', '네, 감사합니다', 'oui merci', 'sí, gracias', 'ja, danke', 'vâng, cảm ơn',
+    'all, thanks', 'everything, thanks', 'todo, gracias', 'great, again', 'cool, clear all', 'no']) {
+    assert.equal(isClosure(p), false, p);
+    assert.notEqual(resolveTurn({ cx: 'LOW', lastTier: 'HIGH', prompt: p }).cx, 'LOW', p);
+  }
+});
+
+test('review r2 S2/S4: short continuations vs questions vs explicit MED tasks after HIGH', () => {
+  for (const p of ['繼續', 'continue', '多給幾個例子', '再舉幾個例子', '無論如何繼續', 'どうぞ続けて', 'wie zuvor', 'como antes', 'add a comment', 'the second one', 'yes'])
+    assert.deepEqual(resolveTurn({ cx: 'LOW', lastTier: 'HIGH', prompt: p }), { cx: 'HIGH', why: 'short-continuation' }, p);
+  assert.equal(resolveTurn({ cx: 'MED', lastTier: 'HIGH', prompt: '翻成英文', l1Rule: 'R3: 中等任務關鍵字 → MED', l1DynConf: 90, l2Used: false }).why, 'explicit-med-task');
+  assert.equal(resolveTurn({ cx: 'LOW', lastTier: 'HIGH', prompt: 'stop' }).cx, 'LOW');
+  // R1 says LOW; L1's internal floor lifted it to MED → still a continuation, not an explicit MED task
+  assert.equal(resolveTurn({ cx: 'MED', lastTier: 'HIGH', prompt: 'go deeper on the small business part', l1Rule: 'R1: 查詢/定義/短 token → LOW', l1DynConf: 95, l2Used: false }).cx, 'HIGH');
 });
 
 test('requests, questions, continuations and bare affirmatives are not closures', () => {
   for (const p of ['繼續', 'continue', 'thanks, now make it shorter', 'thanks! can you also translate it?',
     '了解、ありがとう。じゃあそれを夫に送るLINEっぽい文章にまとめて', '好,那幫我寫成一則LINE訊息傳給房東',
-    'ok', '好', '好的', 'yes', '네', 'the second one', 'what does EBITDA stand for?', '', null,
+    'ok', '好', '好的', 'yes', '네', 'the second one', '好 很清楚了 謝啦', 'what does EBITDA stand for?', '', null,
     'thank you — one more thing, please walk me through how the tax treatment changes if we sell next year instead'])
     assert.equal(isClosure(p), false, String(p));
 });
@@ -36,7 +55,7 @@ test('review S1: closings with 再見 / どうも / 了解です / curly apostro
 });
 
 test('review S2: a short question after HIGH is not promoted as a continuation', () => {
-  for (const p of ['what time is it', '幾點了', 'why', 'それは何'])
+  for (const p of ['what time is it', '幾點了', 'why', 'それは何ですか'])
     assert.equal(resolveTurn({ cx: 'LOW', lastTier: 'HIGH', prompt: p }).cx, 'MED', p);
 });
 
@@ -53,7 +72,7 @@ test('no lastTier → unchanged', () => {
 test('closing → LOW whatever the last tier', () => {
   for (const lastTier of ['LOW', 'MED', 'HIGH'])
     for (const cx of ['MED', 'HIGH', 'AMBIG'])
-      assert.equal(resolveTurn({ cx, lastTier, prompt: 'great, thanks' }).cx, 'LOW');
+      assert.equal(resolveTurn({ cx, lastTier, prompt: 'thanks, bye!' }).cx, 'LOW');
 });
 
 test('after HIGH: continuations stay HIGH', () => {

@@ -2473,11 +2473,13 @@ async function chatCompletionHandler(req, res) {
     });
     if (turn.cx !== classifyResult.cx) {
       console.log(`[resolveTurn] ${classifyResult.cx} → ${turn.cx} why=${turn.why} (lastTier=${lastTier}, L2_invoked=${!!l2Result})`);
-      // Kept out of `rule`: that string is the rule_accuracy_stats key and
-      // goes into api_logs / training samples (review S3).
+      // Not appended to `rule` (it is the rule_accuracy_stats key and goes to
+      // api_logs / training samples; review S3). originalCx records the
+      // pre-policy tier in api_logs unless an earlier override already set it.
       classifyResult = {
         ...classifyResult,
         turnPolicy: { from: classifyResult.cx, to: turn.cx, why: turn.why, lastTier },
+        originalCx: classifyResult.originalCx ?? classifyResult.cx,
         cx: turn.cx,
       };
     }
@@ -2683,7 +2685,12 @@ async function chatCompletionHandler(req, res) {
   if (pathBEnabled && !noLog) {
     runTrainingPipeline({
       promptText,
-      classifyResult,
+      // The judge sees only this prompt, so score L1 on what it said BEFORE
+      // the multi-turn policy moved the tier (review r2 S3); servingLabel
+      // keeps the tier actually served.
+      classifyResult: classifyResult.turnPolicy
+        ? { ...classifyResult, cx: classifyResult.turnPolicy.from }
+        : classifyResult,
       l2Result,
       servingLabel: classifyResult.cx === 'AMBIG' ? 'MED' : classifyResult.cx,
       clientId,
