@@ -71,6 +71,13 @@ def _detect_cpu_quota() -> int:
 
 
 _cpu_quota = _detect_cpu_quota()
+# Cap intra-op threads: with a 24-CPU limit the 24 threads waited on each other
+# (forward 117 ms–6.5 s, timeouts; 2026-12-03). MINILM_THREADS overrides.
+try:
+    _thread_cap = max(1, int(os.getenv("MINILM_THREADS", "8")))
+except ValueError:
+    _thread_cap = 8
+_cpu_quota = max(1, min(_cpu_quota, _thread_cap))
 torch.set_num_threads(_cpu_quota)
 try:
     # interop threads at 1 minimizes coordination overhead for single-sample
@@ -184,6 +191,9 @@ class PredictRequest(BaseModel):
     # single-input behavior identical to legacy callers.
     # See contract 2026-05-19_l2-multi-turn-context.md §cross_module_contract.
     context_prompt: str | None = None
+    # Previous user messages (oldest first). Used only by checkpoints that
+    # carry casca_serve.json {"ctx": "user_turns"}; ignored otherwise.
+    context_user_turns: list[str] | None = None
 
 class PredictResponse(BaseModel):
     label: str
@@ -224,7 +234,7 @@ async def api_predict(req: PredictRequest):
     for context-aware classification. Otherwise behaves as legacy single-input.
     """
     try:
-        result = predict(req.prompt, req.context_prompt)
+        result = predict(req.prompt, req.context_prompt, req.context_user_turns)
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

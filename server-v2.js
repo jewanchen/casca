@@ -465,6 +465,68 @@ const cacheExpiry = () => {
 // ════════════════════════════════════════════════════════════════
 
 /**
+ * extractPrevUserTurns(messages, n = 2)
+ *
+ * The user's previous `n` messages (oldest first) before the current (last)
+ * user message — text only. This is what the multilingual L2 (checkpoints
+ * carrying casca_serve.json with ctx:"user_turns") was trained on; older
+ * checkpoints ignore it and keep using context_prompt. Each turn is capped to
+ * its last 2000 chars (the service keeps only the last 128 tokens anyway).
+ * Contract 2026-12-04_airoute-l2-golive-e5.
+ */
+function extractPrevUserTurns(messages, n = 2) {
+  if (!Array.isArray(messages) || !messages.length) return [];
+  let lastUserIdx = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === 'user') { lastUserIdx = i; break; }
+  }
+  if (lastUserIdx < 1) return [];
+  const out = [];
+  for (let i = lastUserIdx - 1; i >= 0 && out.length < n; i--) {
+    const m = messages[i];
+    if (!m || m.role !== 'user') continue;
+    let text = '';
+    if (typeof m.content === 'string') text = m.content;
+    else if (Array.isArray(m.content)) {
+      text = m.content
+        .filter(p => p && p.type === 'text' && typeof p.text === 'string')
+        .map(p => p.text).join('\n');
+    }
+    text = text.trim();
+    if (text) out.unshift(text.length > 2000 ? text.slice(-2000) : text);
+  }
+  return out;
+}
+
+/**
+ * L1 / L2 combination (contract 2026-12-04_airoute-l2-golive-e5).
+ *   L2_COMBINE=legacy   (default) — L2 is asked only when L1's dynamic
+ *                        confidence is below the threshold, and replaces L1.
+ *   L2_COMBINE=max_l1kw — L2 is asked on every request. When L1 fired a
+ *                        keyword rule (not a length / fragment rule) with
+ *                        static confidence >= 80, serve the HIGHER of L1 and
+ *                        L2; otherwise serve L2. L2 unavailable → L1.
+ * Definition is kept identical to the offline measurement (livecmp.cjs).
+ */
+const TIER_RANK = { LOW: 0, MED: 1, HIGH: 2 };
+const TIER_BY_RANK = ['LOW', 'MED', 'HIGH'];
+function l2CombineMode() {
+  return (process.env.L2_COMBINE || 'legacy').toLowerCase() === 'max_l1kw' ? 'max_l1kw' : 'legacy';
+}
+function isL1KeywordRule(rule, staticConf) {
+  if (typeof rule !== 'string' || !rule) return false;
+  if (/^(R1:|R4|R8:)/.test(rule) || /^R-FRAGMENT/.test(rule)) return false;
+  return Number(staticConf) >= 80;
+}
+function combineL1L2({ l1Cx, l1Rule, l1Conf, l2Label }) {
+  if (!(l2Label in TIER_RANK)) return l1Cx;
+  if (!isL1KeywordRule(l1Rule, l1Conf)) return l2Label;
+  const l1 = l1Cx === 'AMBIG' ? 'MED' : l1Cx;
+  if (!(l1 in TIER_RANK)) return l2Label;
+  return TIER_BY_RANK[Math.max(TIER_RANK[l1], TIER_RANK[l2Label])];
+}
+
+/**
  * extractContextPrompt(messages)
  *
  * Picks the raw text of the conversation turn immediately preceding the
@@ -2023,7 +2085,7 @@ app.get('/health', (_req, res) => res.json({
  * code in chatCompletionHandler. Per contract I-4, this helper is
  * diagnostic-only — production serving path is untouched.
  */
-async function computeClassificationBaselines({ promptText, lastTier, convMode, contextPrompt, uc, qualityTier }) {
+async function computeClassificationBaselines({ promptText, lastTier, convMode, contextPrompt, userTurns, uc, qualityTier }) {
   const conversationContext = lastTier
     ? { lastTier, convMode: convMode || 'PROFESSIONAL', turnCount: 2 }
     : null;
@@ -2042,10 +2104,13 @@ async function computeClassificationBaselines({ promptText, lastTier, convMode, 
 
   if (pathBEnabled && l1Out.confidence) {
     dynConf = await getDynamicConfidence(l1Out.rule, l1Out.confidence, supabase);
-    if (dynConf < confThreshold) {
-      l2Result = await predictMiniLM(promptText, contextPrompt || null);
+    const combineMode = l2CombineMode();
+    if (combineMode === 'max_l1kw' || dynConf < confThreshold) {
+      l2Result = await predictMiniLM(promptText, contextPrompt || null, userTurns || null);
       if (l2Result && l2Result.label) {
-        cxL1L2 = l2Result.label;
+        cxL1L2 = combineMode === 'max_l1kw'
+          ? combineL1L2({ l1Cx: l1Out.cx, l1Rule: l1Out.rule, l1Conf: l1Out.confidence, l2Label: l2Result.label })
+          : l2Result.label;
       }
     }
   }
@@ -2057,7 +2122,10 @@ async function computeClassificationBaselines({ promptText, lastTier, convMode, 
   if (lastTier && cxL1L2) {
     const turn = applyTurnPolicy({
       cx: cxL1L2, l1Rule: l1Out.rule, l1DynConf: dynConf ?? l1Out.confidence,
-      l2Used: !!(l2Result && l2Result.label), lastTier, prompt: promptText,
+      // "l2Used" means L1 was not confident and L2 was asked to decide. In
+      // max_l1kw mode L2 runs on every request, so keep the original meaning.
+      l2Used: !!(l2Result && l2Result.label) && (l2CombineMode() !== 'max_l1kw' || (dynConf !== null && dynConf < confThreshold)),
+      lastTier, prompt: promptText,
     });
     if (turn.cx !== cxL1L2) {
       cxL1L2Floor    = turn.cx;
@@ -2093,8 +2161,8 @@ async function computeClassificationBaselines({ promptText, lastTier, convMode, 
 
   // Annotate rule with L2-override marker for honest display (mirrors chatHandler line 2124)
   let displayRule = l1Out.rule;
-  if (l2Result && l2Result.label && l2Result.label !== l1Out.cx) {
-    displayRule += ` [L2-override: ${l1Out.cx}→${l2Result.label} conf=${(l2Result.confidence*100).toFixed(1)}%]`;
+  if (l2Result && l2Result.label && cxL1L2 !== l1Out.cx) {
+    displayRule += ` [L2-override: ${l1Out.cx}→${cxL1L2} conf=${(l2Result.confidence*100).toFixed(1)}%]`;
   }
   if (floorTriggered) {
     displayRule += ` [turn: ${cxL1L2}→${cxL1L2Floor} ${turnWhy} lastTier=${lastTier}]`;
@@ -2153,7 +2221,7 @@ async function computeClassificationBaselines({ promptText, lastTier, convMode, 
  */
 app.post('/api/admin/diag/classify-full', requireAdmin, express.json(), async (req, res) => {
   const t0 = Date.now();
-  const { prompt, lastTier, convMode, contextPrompt, uc, qualityTier } = req.body || {};
+  const { prompt, lastTier, convMode, contextPrompt, userTurns, uc, qualityTier } = req.body || {};
   if (!prompt || typeof prompt !== 'string') {
     return res.status(400).json({ error: '`prompt` string is required.' });
   }
@@ -2163,6 +2231,7 @@ app.post('/api/admin/diag/classify-full', requireAdmin, express.json(), async (r
       lastTier:    lastTier    || null,
       convMode:    convMode    || null,
       contextPrompt: contextPrompt || null,
+      userTurns: Array.isArray(userTurns) ? userTurns.filter(t => typeof t === 'string' && t.trim()).slice(-2) : null,
       uc, qualityTier,
     });
     result.latency_ms = Date.now() - t0;
@@ -2202,6 +2271,9 @@ app.post('/api/classify', express.json(), async (req, res) => {
       lastTier:      null,           // /api/classify is single-turn (no multi-turn context)
       convMode:      null,
       contextPrompt: null,
+      // Previous user turns from the same request (ignored by checkpoints
+      // without casca_serve.json, so legacy behaviour is unchanged).
+      userTurns:     extractPrevUserTurns(messages),
       uc,
       qualityTier,
     });
@@ -2333,6 +2405,7 @@ async function chatCompletionHandler(req, res) {
   // metadata feeds L1; the raw previous-turn text feeds L2 and persists
   // on training_samples.context_prompt.
   const { contextPrompt, turnCount } = extractContextPrompt(messages);
+  const prevUserTurns = extractPrevUserTurns(messages);
   const convId   = conversationContext?.convId   || null;
   const lastTier = conversationContext?.lastTier || null;
 
@@ -2436,12 +2509,36 @@ async function chatCompletionHandler(req, res) {
     );
     classifyResult = { ...classifyResult, dynamicConfidence: dynConf };
 
-    if (dynConf < confThreshold) {
+    const combineMode = l2CombineMode();
+    if (combineMode === 'max_l1kw') {
+      // Contract 2026-12-04_airoute-l2-golive-e5: ask L2 on every request and
+      // serve the higher of (L1 keyword rule, L2); non-keyword L1 → L2.
+      // `rule` stays the bare L1 rule name (it is the rule_accuracy_stats key);
+      // what L1 said and what L2 said travel in l1Cx / l2.
+      l2Result = await predictMiniLM(promptText, contextPrompt, prevUserTurns);
+      if (l2Result && l2Result.label) {
+        const prevCx = classifyResult.cx;
+        const newCx  = combineL1L2({
+          l1Cx: prevCx, l1Rule: classifyResult.rule,
+          l1Conf: classifyResult.confidence, l2Label: l2Result.label,
+        });
+        classifyResult = {
+          ...classifyResult,
+          cx: newCx,
+          originalCx: prevCx,
+          l1Cx: prevCx,
+          l2: { label: l2Result.label, confidence: l2Result.confidence, from: prevCx, to: newCx },
+        };
+        if (newCx !== prevCx) {
+          console.log(`[path-b] L2 combine: ${prevCx}→${newCx} (L2=${l2Result.label} conf=${(l2Result.confidence*100).toFixed(1)}%, L1 dynConf=${dynConf}, turns=${prevUserTurns.length})`);
+        }
+      }
+    } else if (dynConf < confThreshold) {
       // L1 not confident enough → ask L2 MiniLM.
       // Forward previous-turn raw text (if any) so L2 can disambiguate
       // tokens like "好的" / "OK" / "continue" that are LOW-closure vs
       // MED-confirmation only by context.
-      l2Result = await predictMiniLM(promptText, contextPrompt);
+      l2Result = await predictMiniLM(promptText, contextPrompt, prevUserTurns);
       if (l2Result && l2Result.label) {
         const prevCx = classifyResult.cx;
         classifyResult = {
@@ -2467,7 +2564,9 @@ async function chatCompletionHandler(req, res) {
       cx:        classifyResult.cx,
       l1Rule:    classifyResult.rule,
       l1DynConf: classifyResult.dynamicConfidence ?? classifyResult.confidence,
-      l2Used:    !!(l2Result && l2Result.label),
+      // Same meaning in both modes: L1 was not confident, L2 decided.
+      l2Used:    !!(l2Result && l2Result.label) &&
+                 (l2CombineMode() !== 'max_l1kw' || Number(classifyResult.dynamicConfidence) < confThreshold),
       lastTier,
       prompt:    promptText,
     });
@@ -2651,6 +2750,7 @@ async function chatCompletionHandler(req, res) {
     baselineCostUsd: baseCost,
     latencyMs:   Date.now() - t0,
     rule:        classifyResult.rule,
+    l2:          classifyResult.l2 || null,
     turn:        classifyResult.turnPolicy || null,
     lang:        classifyResult.lang,
     autoLearn:   classifyResult.autoLearn,
@@ -2687,9 +2787,13 @@ async function chatCompletionHandler(req, res) {
       // The judge sees only this prompt, so score L1 on what it said BEFORE
       // the multi-turn policy moved the tier (review r2 S3); servingLabel
       // keeps the tier actually served.
-      classifyResult: classifyResult.turnPolicy
-        ? { ...classifyResult, cx: classifyResult.turnPolicy.from }
-        : classifyResult,
+      classifyResult: classifyResult.l1Cx
+        // max_l1kw: `rule` is the bare L1 rule, so its accuracy must be
+        // scored on L1's own tier, not on the combined one.
+        ? { ...classifyResult, cx: classifyResult.l1Cx }
+        : classifyResult.turnPolicy
+          ? { ...classifyResult, cx: classifyResult.turnPolicy.from }
+          : classifyResult,
       l2Result,
       servingLabel: classifyResult.cx === 'AMBIG' ? 'MED' : classifyResult.cx,
       clientId,

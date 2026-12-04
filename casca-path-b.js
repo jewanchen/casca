@@ -283,7 +283,7 @@ const MINILM_URL = process.env.MINILM_SERVICE_URL || 'http://casca-minilm.railwa
  *                                   conversationContext object directly.
  * Returns: { label: 'HIGH'|'MED'|'LOW', confidence: 0.0-1.0 } or null on error.
  */
-export async function predictMiniLM(prompt, contextPrompt) {
+export async function predictMiniLM(prompt, contextPrompt, userTurns) {
   try {
     const controller = new AbortController();
     // 2s timeout: post-fix L2 fwd is ~34ms (2026-05-26 thread-quota fix),
@@ -295,6 +295,12 @@ export async function predictMiniLM(prompt, contextPrompt) {
     const body = { prompt };
     if (contextPrompt && typeof contextPrompt === 'string' && contextPrompt.trim()) {
       body.context_prompt = contextPrompt;
+    }
+    // Previous user turns (oldest first). Used by checkpoints that carry
+    // casca_serve.json {ctx:"user_turns"}; older checkpoints ignore it.
+    if (Array.isArray(userTurns) && userTurns.length) {
+      const turns = userTurns.filter(t => typeof t === 'string' && t.trim());
+      if (turns.length) body.context_user_turns = turns;
     }
 
     const res = await fetch(`${MINILM_URL}/predict`, {
