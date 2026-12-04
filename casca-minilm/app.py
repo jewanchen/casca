@@ -493,8 +493,12 @@ async def api_model_status():
 
 
 @app.post("/model/reload")
-async def api_model_reload():
-    """Reload the active model version from DB. Called after admin activates a new version."""
+def api_model_reload():
+    """Reload the active model version from DB. Called after admin activates a new version.
+
+    Sync endpoint on purpose: FastAPI runs it in a worker thread, so /predict
+    keeps answering with the current model while a large checkpoint downloads.
+    """
     global active_version
     if not sb:
         raise HTTPException(status_code=503, detail="Supabase not configured.")
