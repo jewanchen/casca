@@ -4026,6 +4026,26 @@ app.get('/api/admin/pathb/minilm', requireAdmin, async (req, res) => {
 });
 
 /**
+ * POST /api/admin/pathb/minilm/reload
+ * Ask the MiniLM service to load the version marked is_active in
+ * minilm_versions (downloads it from Storage if needed). Used to switch or
+ * roll back the L2 model without restarting the service.
+ */
+app.post('/api/admin/pathb/minilm/reload', requireAdmin, async (req, res) => {
+  const minilmUrl = process.env.MINILM_SERVICE_URL || 'http://casca-minilm.railway.internal:8000';
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 180000);   // download of a large checkpoint
+    const r = await fetch(`${minilmUrl}/model/reload`, { method: 'POST', signal: controller.signal });
+    clearTimeout(timer);
+    const data = await r.json().catch(() => ({}));
+    return res.status(r.status).json(data);
+  } catch (err) {
+    return res.status(502).json({ error: 'MiniLM service unreachable: ' + err.message });
+  }
+});
+
+/**
  * POST /api/admin/pathb/minilm/train
  * 觸發 MiniLM incremental fine-tune
  */
@@ -4099,6 +4119,10 @@ app.post('/api/admin/pathb/minilm/predict_batch', requireAdmin, express.json({ l
         const body = { prompt: p.prompt };
         if (p.context_prompt && typeof p.context_prompt === 'string' && p.context_prompt.trim()) {
           body.context_prompt = p.context_prompt;
+        }
+        if (Array.isArray(p.context_user_turns)) {
+          const turns = p.context_user_turns.filter(t => typeof t === 'string' && t.trim());
+          if (turns.length) body.context_user_turns = turns;
         }
         const r = await fetch(`${minilmUrl}/predict`, {
           method: 'POST',
