@@ -2,25 +2,27 @@
 <html lang="zh-Hant" data-lang="zh-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Casca AIShutter — 隱私權政策 / Privacy Policy</title>
 <style>body{max-width:760px;margin:40px auto;padding:0 20px;font:16px/1.7 -apple-system,"Segoe UI","PingFang TC","Microsoft JhengHei",sans-serif;color:#1f2937}h1{font-size:24px}h2{font-size:18px;margin-top:32px}li{margin:6px 0}.meta{color:#6b7280;font-size:14px}</style><meta name="description" content="Casca AIShutter 隱私權政策:所有偵測、遮蔽與還原都在你的電腦上完成;沒有伺服器、沒有帳號、不收集對話內容,對照表以你的金鑰加密保存在本機。"><link rel="canonical" href="https://cascaio.com/aishutter/privacy/"><meta property="og:title" content="Casca AIShutter — 隱私權政策 / Privacy Policy"><meta property="og:description" content="Casca AIShutter 隱私權政策:所有偵測、遮蔽與還原都在你的電腦上完成;沒有伺服器、沒有帳號、不收集對話內容,對照表以你的金鑰加密保存在本機。"><meta property="og:type" content="website"><meta property="og:url" content="https://cascaio.com/aishutter/privacy/"><meta property="og:site_name" content="Casca"><meta property="og:locale" content="zh_TW"><meta property="og:image" content="https://cascaio.com/og/aishutter.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Casca AIShutter — 隱私權政策 / Privacy Policy"><meta name="twitter:description" content="Casca AIShutter 隱私權政策:所有偵測、遮蔽與還原都在你的電腦上完成;沒有伺服器、沒有帳號、不收集對話內容,對照表以你的金鑰加密保存在本機。"><meta name="twitter:image" content="https://cascaio.com/og/aishutter.png"></head><body>
 <h1>Casca AIShutter 隱私權政策 / Privacy Policy</h1>
-<p class="meta">生效日 Effective 2026-10-16 · 更新 Updated 2026-10-22(更名 Casca AIShutter;支援網站加入 copilot.com / renamed; copilot.com added) · Vast Intelligence Limited(皓品智慧有限公司)· <a href="mailto:casca@vastitw.com">casca@vastitw.com</a></p>
+<p class="meta">生效日 Effective 2026-10-16 · 更新 Updated 2026-12-26(說明擴充與本機程式之間的配對與資料交換、對照表保存期、本機程式的連線;支援網站更新 / describes pairing and data exchange between the extension and the local program, how long the placeholder map is kept, and the local program's connections; site list updated) · Vast Intelligence Limited(皓品智慧有限公司)· <a href="mailto:casca@vastitw.com">casca@vastitw.com</a></p>
 <h2>中文</h2>
 <p>Casca AIShutter(瀏覽器擴充與本機程式)在你的電腦上運作。它不向任何伺服器傳送你的內容、個人資料或使用紀錄。</p>
 <ul>
-<li>擴充只在這些 AI 網站運作:chat.deepseek.com、chatgpt.com、chat.openai.com、claude.ai、gemini.google.com、copilot.microsoft.com、copilot.com。沒有安裝本機程式時,擴充也能在瀏覽器內獨立運作;暫停、關閉、排除網站的選擇存在瀏覽器本機。</li>
-<li>偵測與遮蔽在你的電腦內記憶體中進行;你送出的文字、AI 的回答、對照表都只存在這台電腦。</li>
-<li>擴充唯一的網路連線對象是同一台電腦上的 Casca AIShutter 本機程式(127.0.0.1),用於顯示狀態、暫停/關閉控制與「型別 × 次數」統計;統計不含任何內容。</li>
-<li>本機程式唯一的對外連線是每日一次的更新檢查(可關閉);該請求不含任何識別資訊。</li>
+<li>擴充只在這些 AI 網站運作:chat.deepseek.com、chatgpt.com、chat.openai.com、claude.ai、gemini.google.com、copilot.microsoft.com、copilot.com、doubao.com、qianwen.com、chat.qwen.ai。沒有安裝本機程式時,擴充也能在瀏覽器內獨立運作;暫停、關閉、排除網站的選擇存在瀏覽器本機。</li>
+<li>偵測與遮蔽都在你的電腦上進行;你送出的文字、AI 的回答、代碼與真實值的對照表都只存在這台電腦。有安裝本機程式時,對照表以加密方式保存在這台電腦,預設 7 天後到期刪除。</li>
+<li>如果同一台電腦上裝了 Casca AIShutter 本機程式,擴充只會和它連線(127.0.0.1),用於:檢查你即將送出的文字、把回答裡的代碼換回真實值、同步設定與暫停/關閉狀態,以及「型別 × 次數」統計。這些資料只在這台電腦上的擴充與本機程式之間傳遞,不會離開這台電腦;統計不含任何內容。</li>
+<li>擴充與本機程式連線前會先配對:擴充透過瀏覽器的原生通訊功能,向本機程式取得一把只在這台電腦上有效的一次性鑰匙,雙方每次連線都會互相驗證。這個管道只傳遞鑰匙與連接埠號碼,不傳遞任何使用者資料。</li>
+<li>本機程式不會把你的內容傳給我們或任何第三方。它對外的連線只有:每日一次的更新檢查(可關閉,不含任何識別資訊)、下載偵測模組檔案、你自己設定經由它連到 AI 服務的開發工具請求(送出前已遮蔽),以及在公司受管模式下連到你公司自己的管理伺服器。</li>
 <li>我們不蒐集、不儲存、不販售、不分享任何使用者資料。</li>
 <li>如你的公司以受管模式部署,政策與型別統計報表由你的公司 IT 管理,內容仍不會被記錄。</li>
 </ul>
 <p>聯絡:casca@vastitw.com</p>
 <h2>English</h2>
-<p>Casca AIShutter (browser extension and local agent) runs on your computer. It does not send your content, personal data or usage records to any server.</p>
+<p>Casca AIShutter (browser extension and local program) runs on your computer. It does not send your content, personal data or usage records to any server.</p>
 <ul>
-<li>The extension runs only on these AI sites: chat.deepseek.com, chatgpt.com, chat.openai.com, claude.ai, gemini.google.com, copilot.microsoft.com and copilot.com. Without the local program it still works on its own inside the browser; your pause, off and excluded-site choices are stored locally in the browser.</li>
-<li>Detection and masking happen in memory on your computer; the text you send, the AI's replies and the placeholder map exist only on this device.</li>
-<li>The extension's only network connection is to the Casca AIShutter local agent on the same computer (127.0.0.1), used for status, pause/off controls and "type × count" statistics that never include content.</li>
-<li>The local agent's only outbound connection is a once-a-day update check (can be disabled); the request carries no identifying information.</li>
+<li>The extension runs only on these AI sites: chat.deepseek.com, chatgpt.com, chat.openai.com, claude.ai, gemini.google.com, copilot.microsoft.com, copilot.com, doubao.com, qianwen.com and chat.qwen.ai. Without the local program it still works on its own inside the browser; your pause, off and excluded-site choices are stored locally in the browser.</li>
+<li>Detection and masking happen on your computer; the text you send, the AI's replies and the map between codes and real values exist only on this device. When the local program is installed, the map is stored encrypted on this device and expires after 7 days by default.</li>
+<li>If the Casca AIShutter local program is installed on the same computer, the extension connects only to it (127.0.0.1) in order to: check the text you are about to send, turn the codes in a reply back into the real values, keep settings and pause/off state in step, and report "type × count" statistics. This data passes only between the extension and the local program on this computer and never leaves the device; the statistics never include content.</li>
+<li>Before connecting, the extension pairs with the local program: it uses the browser's native messaging to obtain a one-time key that is valid only on this computer, and each side verifies the other on every connection. That channel carries only the key and a port number, never any user data.</li>
+<li>The local program does not send your content to us or to any third party. Its outbound connections are limited to: a once-a-day update check (can be disabled; carries no identifying information), downloading detection module files, requests from developer tools that you have set up to reach an AI service through it (masked before they are sent), and, in managed mode, your own organisation's management server.</li>
 <li>We do not collect, store, sell or share any user data.</li>
 <li>If your organisation deploys managed mode, policy and type-count reports are administered by your IT; content is still never recorded.</li>
 </ul>
