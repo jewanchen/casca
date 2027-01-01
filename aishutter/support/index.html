@@ -39,17 +39,17 @@
 <section class="s" style="padding-top:20px">
   <div class="wrap"><div class="doc">
     <h2 id="install" data-s="tInstall">Install</h2>
-    <h3 data-s="iBrowserH">Browser edition (free)</h3><p data-s="iBrowserP">Click Add to Chrome in the Chrome Web Store. From then on, pressing Send on ChatGPT, Claude, Gemini, DeepSeek or Copilot web shows the card only when something sensitive is found. Edge can install Chrome Web Store extensions too.</p>
-    <h3 data-s="iWinH">Personal edition (Windows, beta)</h3><p data-s="iWinP">The installer is currently provided on request; email us. It runs from the system tray, upgrades the extension from browser mode to full mode automatically, and protects desktop AI apps and command-line tools. The installer is not yet code-signed, so Windows may show an unknown publisher warning; that is expected.</p>
+    <h3 data-s="iBrowserH">Browser edition (free)</h3><p data-s="iBrowserP">Install from the Chrome Web Store or Microsoft Edge Add-ons. From then on, pressing Send on ChatGPT, Claude, Gemini, Copilot, DeepSeek, Doubao or Qianwen / Qwen on the web shows the card only when something sensitive is found.</p>
+    <h3 data-s="iWinH">Personal edition (Windows, beta)</h3><p data-s="iWinP">Download the installer from the product page. It runs from the system tray, upgrades the extension from browser mode to full mode automatically, and protects desktop AI apps and command-line tools. The installer is not yet code-signed, so Windows may show an unknown publisher warning; that is expected.</p>
     <h3 data-s="iEntH">Enterprise edition</h3><p data-s="iEntP">Deployed by your IT department through a policy file and connected to your own AIShutter Center. Nothing to configure on the employee side; the dashboard shows that the computer is managed.</p>
 
     <h2 id="update" data-s="tUpdate">Why does an update ask me to accept again?</h2>
-    <p data-s="uP1">When a new version gains access to a new site (this release added copilot.com), Chrome disables the extension and asks for your consent again. That is a Chrome rule: access to a new site always needs the user's approval.</p><p data-s="uP2">Open chrome://extensions, find Casca AIShutter and click Enable or Accept new permissions. Nothing is reset: the vault, pauses and excluded sites are all kept.</p>
+    <p data-s="uP1">When a new version gains access to a new site or needs a new permission, the browser disables the extension and asks for your consent again. That is a browser rule: wider access always needs the user's approval.</p><p data-s="uP2">Open chrome://extensions (edge://extensions in Edge), find Casca AIShutter and click Enable or Accept new permissions. Nothing is reset: the vault, pauses and excluded sites are all kept.</p>
 
     <h2 id="modes" data-s="tModes">Three editions</h2>
     <table><thead><tr><th></th><th data-s="mBrowser">Browser</th><th data-s="mPersonal">Personal</th><th data-s="mEnt">Enterprise</th></tr></thead><tbody>
       <tr><td data-s="r1">Pre-send card and reply restore on AI web apps</td><td class="ok">✓</td><td class="ok">✓</td><td class="ok">✓</td></tr>
-      <tr><td data-s="r2">Desktop AI apps (DeepSeek, Claude, ChatGPT)</td><td class="no">—</td><td class="ok">✓</td><td class="ok">✓</td></tr>
+      <tr><td data-s="r2">Desktop AI apps (ChatGPT, Claude, Copilot, DeepSeek, Doubao, Qianwen)</td><td class="no">—</td><td class="ok">✓</td><td class="ok">✓</td></tr>
       <tr><td data-s="r3">Command line and developer tools</td><td class="no">—</td><td class="ok">✓</td><td class="ok">✓</td></tr>
       <tr><td data-s="r4">Pause / off / excluded sites stored in</td><td data-s="r4a">this browser</td><td data-s="r4b">the local program (shared by all three surfaces)</td><td data-s="r4b">the local program (shared by all three surfaces)</td></tr>
       <tr><td data-s="r5">Company policy, management center, statistics and audit</td><td class="no">—</td><td class="no">—</td><td class="ok">✓</td></tr>
@@ -58,12 +58,11 @@
 
     <h2 id="supported" data-s="tSupported">Supported sites and apps</h2>
     <table><thead><tr><th data-s="sWhere">Surface</th><th data-s="sWhat">What</th><th data-s="sStatus">Status</th></tr></thead><tbody>
-      <tr><td data-s="sWeb">Web (extension)</td><td>ChatGPT · Claude · Gemini · DeepSeek · Copilot</td><td class="ok" data-s="sOk">Supported</td></tr>
-      <tr><td data-s="sApp">Windows desktop app</td><td>DeepSeek · Claude · ChatGPT</td><td class="ok" data-s="sOk">Supported</td></tr>
-      <tr><td data-s="sApp">Windows desktop app</td><td>Microsoft Copilot (app)</td><td class="no" data-s="sNo">Not supported</td></tr>
+      <tr><td data-s="sWeb">Web (extension)</td><td>ChatGPT · Claude · Gemini · Copilot · DeepSeek · Doubao 豆包 · Qianwen 千問 / Qwen</td><td class="ok" data-s="sOk">Supported</td></tr>
+      <tr><td data-s="sApp">Windows desktop app</td><td>ChatGPT · Claude · Microsoft Copilot · DeepSeek · Doubao 豆包 · Qianwen 千問</td><td class="ok" data-s="sOk">Supported</td></tr>
       <tr><td data-s="sCli">Command line</td><td data-s="sCliWhat">Tools routed through the local agent (Claude Code, aider and other OpenAI / Anthropic compatible tools)</td><td class="ok" data-s="sOk">Supported</td></tr>
     </tbody></table>
-    <p data-s="sNote">The Microsoft Copilot desktop app closes its interface to accessibility; we do not inject code or alter shortcuts, so it is not supported. Use Copilot on the web. IDE autocomplete assistants (continuous sending, no Send action) are outside the boundary as well.</p>
+    <p data-s="sNote">The Microsoft Copilot desktop app has been verified on the work-account chat page only; voice and the floating input box are not covered. IDE autocomplete assistants (continuous sending, no Send action) are outside the boundary. Sites and apps not listed in this table are not supported.</p>
 
     <h2 id="controls" data-s="tControls">Pause, off, exclude</h2>
     <ul><li data-s="c1">Pause 1 hour: one click in the toolbar pop-up or on the card; resumes automatically.</li><li data-s="c2">Turn off: immediate, until you turn it back on. Off means off, no exceptions.</li><li data-s="c3">Stop reminding on this site: More → Exclude this site on the card; the pop-up can restore it.</li><li data-s="c4">Types locked by company policy (marked required on the card) have no cancel button and are not affected by off; that is your IT department's setting.</li></ul>
@@ -79,8 +78,10 @@
     <ul><li data-s="rm1">Extension: chrome://extensions → Casca AIShutter → Remove. Browser-local pause and exclusion settings are cleared with it.</li><li data-s="rm2">Windows program: Settings → Apps → Casca AIShutter → Uninstall. The vault is deleted; an upgrade keeps it.</li></ul>
 
     <h2 id="contact" data-s="tContact">Contact</h2>
-    <p data-s="ctP">Bug reports, Windows installer requests and enterprise enquiries all go to this address; we reply on business days.</p>
-    <p>casca@vastitw.com <button class="copybtn" id="copymail" type="button" data-s="copy">Copy</button></p>
+    <p data-s="ctP">Problems and enterprise enquiries both go to this address; we reply on business days.</p>
+    <p>support@cascaio.com <button class="copybtn" id="copymail" type="button" data-s="copy">Copy</button></p>
+    <p><a class="btn ghost" id="reportbtn" href="mailto:support@cascaio.com" data-s="rpBtn">Report a problem</a></p>
+    <p class="note" data-s="rpP">Report a problem opens your own email program with the version, browser and similar details filled in. You can read and edit the message before sending it yourself; this page sends nothing on your behalf.</p>
     <p class="note" data-s="ctNote">Please do not include real ID numbers, card numbers or keys in your email; describe the case with fake values.</p>
   </div></div>
 </section>
@@ -94,46 +95,52 @@ var STR={
   sub:'支援',navHome:'產品介紹',navFaq:'常見問題',navPrivacy:'隱私權政策',addChrome:'加到 Chrome',copy:'複製',
   eyebrow:'支援與說明',h1:'Casca AIShutter 支援',lead:'安裝、更新、模式、支援範圍、暫停與關閉、誤遮處理、資料去向、移除、聯絡。',
   tInstall:'安裝',tUpdate:'更新時要重新同意?',tModes:'三種模式',tSupported:'支援哪些網站與 app',tControls:'暫停、關閉、排除',tWrong:'遮錯了怎麼辦',tData:'資料去哪裡',tRemove:'移除',tContact:'聯絡我們',
-  iBrowserH:'瀏覽器版(免費)',iBrowserP:'到 Chrome 線上應用程式商店按「加到 Chrome」。裝完後在 ChatGPT、Claude、Gemini、DeepSeek、Copilot 網頁版按送出,有機密才會出卡。Edge 也能裝 Chrome 商店的擴充。',
-  iWinH:'個人版(Windows,Beta)',iWinP:'目前以邀請方式提供安裝檔,寫信給我們索取。安裝後在系統匣常駐,擴充會自動從瀏覽器模式升級成完整模式,桌面 AI app 與命令列工具也受保護。安裝檔目前未簽章,Windows 可能提示「無法辨識的發行者」,屬預期。',
+  iBrowserH:'瀏覽器版(免費)',iBrowserP:'到 Chrome 線上應用程式商店或 Microsoft Edge 附加元件商店安裝。裝完後在 ChatGPT、Claude、Gemini、Copilot、DeepSeek、豆包、千問網頁版按送出,有機密才會出卡。',
+  iWinH:'個人版(Windows,Beta)',iWinP:'到產品頁下載安裝檔。安裝後在系統匣常駐,擴充會自動從瀏覽器模式升級成完整模式,桌面 AI app 與命令列工具也受保護。安裝檔目前未簽章,Windows 可能提示「無法辨識的發行者」,屬預期。',
   iEntH:'企業版',iEntP:'由公司 IT 以政策檔派送,並連接自家 AIShutter Center 管理中心。員工端不需要任何設定;儀表板會顯示「此電腦由公司管理」。',
-  uP1:'新版本如果新增了可以存取的網站(例如這次加入 copilot.com),Chrome 會先停用擴充並請你再同意一次。這是 Chrome 的規則:擴充要存取新網站,必須經過使用者同意。',
-  uP2:'做法:打開 chrome://extensions,找到 Casca AIShutter,按「啟用」或「接受新權限」。不會重設任何設定;金庫、暫停、排除清單都還在。',
-  mBrowser:'瀏覽器版',mPersonal:'個人版',mEnt:'企業版',r1:'AI 網頁版送出前確認、回答還原',r2:'桌面 AI app(DeepSeek、Claude、ChatGPT)',r3:'命令列與開發工具',r4:'暫停 / 關閉 / 排除網站存在',r4a:'這個瀏覽器',r4b:'本機程式(三介面共用)',r5:'公司政策、管理中心、統計與稽核',
+  uP1:'新版本如果新增了可以存取的網站或新的權限,瀏覽器會先停用擴充並請你再同意一次。這是瀏覽器的規則:擴充要取得新的存取範圍,必須經過使用者同意。',
+  uP2:'做法:打開 chrome://extensions(Edge 是 edge://extensions),找到 Casca AIShutter,按「啟用」或「接受新權限」。不會重設任何設定;金庫、暫停、排除清單都還在。',
+  mBrowser:'瀏覽器版',mPersonal:'個人版',mEnt:'企業版',r1:'AI 網頁版送出前確認、回答還原',r2:'桌面 AI app(ChatGPT、Claude、Copilot、DeepSeek、豆包、千問)',r3:'命令列與開發工具',r4:'暫停 / 關閉 / 排除網站存在',r4a:'這個瀏覽器',r4b:'本機程式(三介面共用)',r5:'公司政策、管理中心、統計與稽核',
   mNote:'三種模式用同一個辨識引擎、同一張卡、同一套字句;差別只有有沒有本機程式、有沒有受管。',
   sWhere:'路徑',sWhat:'對象',sStatus:'狀態',sWeb:'網頁版(擴充)',sApp:'Windows 桌面 app',sCli:'命令列',sCliWhat:'經本機代理的工具(Claude Code、aider 等 OpenAI / Anthropic 相容工具)',sOk:'支援',sNo:'不支援',
-  sNote:'Microsoft Copilot 桌面 app 的介面對外關閉,我們不做注入、不改捷徑,所以不支援;請用 Copilot 網頁版。IDE 的自動補字助手(連續送出、沒有「送出」這個動作)也在邊界之外。',
+  sNote:'Microsoft Copilot 桌面 app 目前只驗過工作帳號的聊天頁;語音與浮動輸入框不在範圍。IDE 的自動補字助手(連續送出、沒有「送出」這個動作)在邊界之外。不在這張表上的網站與 app 不在支援範圍。',
   c1:'暫停 1 小時:工具列小視窗或卡上按一下;時間到自動恢復。',c2:'關閉快門:立刻生效,直到你再打開。關掉就是關掉,沒有例外。',c3:'這個網站不再提醒:卡上「更多 → 排除此網站」,之後這個網站不再出卡;小視窗可恢復。',c4:'公司政策鎖定的型別(卡上標「必遮」)沒有取消鍵,也不受關閉影響;這是公司 IT 的設定。',
   w1:'卡上每一項都能單獨「這項不遮」;「全部放行」會送出原文。',w2:'按「辨識有誤 → 記住」後,同一個值在這台電腦上不會再被問;儀表板「你教過它的」可以刪。',w3:'誤遮紀錄只存在本機,不會送出;想讓我們改規則,寫信附上那一句(用假號)即可。',w4:'它無法偵測所有機密,請搭配人工複核與公司政策。',
   d1:'偵測在你的電腦記憶體裡進行;送出的文字、AI 的回答、對照表都只在這台電腦。',d2:'真值與代碼的對應存在本機加密金庫(Windows DPAPI),七天後自動清掉。',d3:'擴充唯一的連線對象是同一台電腦上的 AIShutter 程式(127.0.0.1);沒有本機程式時擴充不連任何地方。',d4:'企業版受管時,公司看得到型別與次數,看不到內容;政策開啟 B 檔時可看代碼版送出內容。',dPrivacy:'完整隱私權政策 →',
   rm1:'擴充:chrome://extensions → Casca AIShutter → 移除。瀏覽器本機的暫停 / 排除設定會一起清掉。',rm2:'Windows 程式:設定 → 應用程式 → Casca AIShutter → 解除安裝。金庫會一併刪除;如果只是升級,金庫會保留。',
-  ctP:'回報問題、索取 Windows 安裝檔、企業版洽談,都寫到這個信箱;我們以工作日回覆。',ctNote:'寫信時請不要附上真實的身分證、卡號或金鑰;用假號說明就好。',
+  ctP:'遇到問題或想洽談企業版,都寫到這個信箱;我們以工作日回覆。',rpBtn:'回報問題',rpP:'按「回報問題」會開啟你的郵件程式,並預先填好版本、瀏覽器等資訊。內容你可以先看過、修改,再自己寄出;這個網頁不會替你送出任何東西。',ctNote:'寫信時請不要附上真實的身分證、卡號或金鑰;用假號說明就好。',
   footTag:'裝在你電腦上的 AI 隱私快門。送出前確認,回答在本機還原。',footProduct:'產品',footCompany:'公司',footStore:'Chrome 線上應用程式商店'
  },
  en:{
   sub:'support',navHome:'Product',navFaq:'FAQ',navPrivacy:'Privacy',addChrome:'Add to Chrome',copy:'Copy',
   eyebrow:'Support & guides',h1:'Casca AIShutter support',lead:'Install, updates, modes, what is covered, pause and off, wrong masks, where data goes, removal, contact.',
   tInstall:'Install',tUpdate:'Why does an update ask me to accept again?',tModes:'Three editions',tSupported:'Supported sites and apps',tControls:'Pause, off, exclude',tWrong:'It masked the wrong thing',tData:'Where data goes',tRemove:'Remove',tContact:'Contact',
-  iBrowserH:'Browser edition (free)',iBrowserP:'Click Add to Chrome in the Chrome Web Store. From then on, pressing Send on ChatGPT, Claude, Gemini, DeepSeek or Copilot web shows the card only when something sensitive is found. Edge can install Chrome Web Store extensions too.',
-  iWinH:'Personal edition (Windows, beta)',iWinP:'The installer is currently provided on request; email us. It runs from the system tray, upgrades the extension from browser mode to full mode automatically, and protects desktop AI apps and command-line tools. The installer is not yet code-signed, so Windows may show an unknown publisher warning; that is expected.',
+  iBrowserH:'Browser edition (free)',iBrowserP:'Install from the Chrome Web Store or Microsoft Edge Add-ons. From then on, pressing Send on ChatGPT, Claude, Gemini, Copilot, DeepSeek, Doubao or Qianwen / Qwen on the web shows the card only when something sensitive is found.',
+  iWinH:'Personal edition (Windows, beta)',iWinP:'Download the installer from the product page. It runs from the system tray, upgrades the extension from browser mode to full mode automatically, and protects desktop AI apps and command-line tools. The installer is not yet code-signed, so Windows may show an unknown publisher warning; that is expected.',
   iEntH:'Enterprise edition',iEntP:'Deployed by your IT department through a policy file and connected to your own AIShutter Center. Nothing to configure on the employee side; the dashboard shows that the computer is managed.',
-  uP1:'When a new version gains access to a new site (this release added copilot.com), Chrome disables the extension and asks for your consent again. That is a Chrome rule: access to a new site always needs the user\'s approval.',
-  uP2:'Open chrome://extensions, find Casca AIShutter and click Enable or Accept new permissions. Nothing is reset: the vault, pauses and excluded sites are all kept.',
-  mBrowser:'Browser',mPersonal:'Personal',mEnt:'Enterprise',r1:'Pre-send card and reply restore on AI web apps',r2:'Desktop AI apps (DeepSeek, Claude, ChatGPT)',r3:'Command line and developer tools',r4:'Pause / off / excluded sites stored in',r4a:'this browser',r4b:'the local program (shared by all three surfaces)',r5:'Company policy, management center, statistics and audit',
+  uP1:'When a new version gains access to a new site or needs a new permission, the browser disables the extension and asks for your consent again. That is a browser rule: wider access always needs the user\'s approval.',
+  uP2:'Open chrome://extensions (edge://extensions in Edge), find Casca AIShutter and click Enable or Accept new permissions. Nothing is reset: the vault, pauses and excluded sites are all kept.',
+  mBrowser:'Browser',mPersonal:'Personal',mEnt:'Enterprise',r1:'Pre-send card and reply restore on AI web apps',r2:'Desktop AI apps (ChatGPT, Claude, Copilot, DeepSeek, Doubao, Qianwen)',r3:'Command line and developer tools',r4:'Pause / off / excluded sites stored in',r4a:'this browser',r4b:'the local program (shared by all three surfaces)',r5:'Company policy, management center, statistics and audit',
   mNote:'All three editions use the same detection engine, the same card and the same wording; the only differences are whether the local program is installed and whether the computer is managed.',
   sWhere:'Surface',sWhat:'What',sStatus:'Status',sWeb:'Web (extension)',sApp:'Windows desktop app',sCli:'Command line',sCliWhat:'Tools routed through the local agent (Claude Code, aider and other OpenAI / Anthropic compatible tools)',sOk:'Supported',sNo:'Not supported',
-  sNote:'The Microsoft Copilot desktop app closes its interface to accessibility; we do not inject code or alter shortcuts, so it is not supported. Use Copilot on the web. IDE autocomplete assistants (continuous sending, no Send action) are outside the boundary as well.',
+  sNote:'The Microsoft Copilot desktop app has been verified on the work-account chat page only; voice and the floating input box are not covered. IDE autocomplete assistants (continuous sending, no Send action) are outside the boundary. Sites and apps not listed in this table are not supported.',
   c1:'Pause 1 hour: one click in the toolbar pop-up or on the card; resumes automatically.',c2:'Turn off: immediate, until you turn it back on. Off means off, no exceptions.',c3:'Stop reminding on this site: More → Exclude this site on the card; the pop-up can restore it.',c4:'Types locked by company policy (marked required on the card) have no cancel button and are not affected by off; that is your IT department\'s setting.',
   w1:'Every item on the card can be skipped individually; Send original sends the text unchanged.',w2:'After Misidentified → Remember, that value is never asked about again on this computer; the dashboard lists what you taught it and lets you delete entries.',w3:'Reports stay on your computer and are never sent; if you want us to fix a rule, email the sentence with fake numbers.',w4:'It cannot detect everything; use it with human review and your organisation\'s policies.',
   d1:'Detection runs in memory on your computer; the text you send, the AI replies and the mapping exist only on this device.',d2:'The mapping between real values and placeholders lives in a local encrypted vault (Windows DPAPI) and expires after seven days.',d3:'The extension\'s only connection is to the AIShutter program on the same computer (127.0.0.1); without the program it connects nowhere.',d4:'In a managed enterprise deployment the company sees types and counts, never content; with file B enabled by policy it can see the masked text that was sent.',dPrivacy:'Full privacy policy →',
   rm1:'Extension: chrome://extensions → Casca AIShutter → Remove. Browser-local pause and exclusion settings are cleared with it.',rm2:'Windows program: Settings → Apps → Casca AIShutter → Uninstall. The vault is deleted; an upgrade keeps it.',
-  ctP:'Bug reports, Windows installer requests and enterprise enquiries all go to this address; we reply on business days.',ctNote:'Please do not include real ID numbers, card numbers or keys in your email; describe the case with fake values.',
+  ctP:'Problems and enterprise enquiries both go to this address; we reply on business days.',rpBtn:'Report a problem',rpP:'Report a problem opens your own email program with the version, browser and similar details filled in. You can read and edit the message before sending it yourself; this page sends nothing on your behalf.',ctNote:'Please do not include real ID numbers, card numbers or keys in your email; describe the case with fake values.',
   footTag:'The AI privacy shutter on your computer. Confirm before sending; restore locally in the reply.',footProduct:'Product',footCompany:'Company',footStore:'Chrome Web Store'
  }
 };
 var site=CascaSite.init({current:'aishutter',cta:{href:'https://chromewebstore.google.com/detail/mhiefneljgjlecablgleapdpklpacehc',s:'addChrome',target:true},str:STR});
 var t=site.t;
-var cm=document.getElementById('copymail'); if(cm) cm.onclick=function(){ var b=this; try{ navigator.clipboard.writeText('casca@vastitw.com').then(function(){ b.textContent=site.lang()==='en'?'Copied':'已複製'; setTimeout(function(){ b.textContent=t('copy'); },1500); },function(){}); }catch(e){} };
+var cm=document.getElementById('copymail'); if(cm) cm.onclick=function(){ var b=this; try{ navigator.clipboard.writeText('support@cascaio.com').then(function(){ b.textContent=site.lang()==='en'?'Copied':'已複製'; setTimeout(function(){ b.textContent=t('copy'); },1500); },function(){}); }catch(e){} };
+(function(){ var rb=document.getElementById('reportbtn'); if(!rb) return; var q; try{ q=new URLSearchParams(location.search); }catch(e){ return; }
+ function cl(k,m){ return (q.get(k)||'').replace(/[^A-Za-z0-9.\-_ ()\/:;,]/g,'').slice(0,m); }
+ var en=site.lang()==='en', v=cl('v',40), x=cl('ext',20), st=cl('site',80), b=cl('b',160)||String(navigator.userAgent||'').slice(0,160);
+ var L=en?['Problem report','Desktop program version','Extension version','Website','Browser','What happened (please use fake values, never real ID numbers, card numbers or keys):']:['問題回報','桌面程式版本','擴充版本','網站','瀏覽器','發生了什麼事(請用假資料說明,不要附上真實的證號、卡號或金鑰):'];
+ var body=L[1]+': '+v+'\n'+L[2]+': '+x+'\n'+L[3]+': '+st+'\n'+L[4]+': '+b+'\n\n'+L[5]+'\n';
+ rb.href='mailto:support@cascaio.com?subject='+encodeURIComponent('[AIShutter] '+L[0])+'&body='+encodeURIComponent(body); })();
 if('IntersectionObserver' in window&&window.matchMedia('(prefers-reduced-motion: no-preference)').matches){ var io=new IntersectionObserver(function(es){ es.forEach(function(e){ if(e.isIntersecting){ e.target.classList.remove('pre'); io.unobserve(e.target); } }); },{threshold:.15}); document.querySelectorAll('.feat,.stat,.ent .cell,.step,.plan').forEach(function(el){ el.classList.add('reveal','pre'); io.observe(el); }); }
 })();
 </script>
